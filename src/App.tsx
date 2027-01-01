@@ -75,6 +75,10 @@ const INITIAL_HUD: HudSnapshot = {
   damageFlashAlpha: 0,
   dreadPulse: 0,
   pointerLocked: false,
+  missionLabel: 'Find objective',
+  missionDistance: 0,
+  missionAngle: 0,
+  missionKind: 'collect',
   nearPlayers: [],
 };
 
@@ -126,11 +130,13 @@ export default function App() {
   const [pttHeld, setPttHeld] = useState(false);
   const [publicRooms, setPublicRooms] = useState<RoomSummary[]>([]);
   const [netStatus, setNetStatus] = useState<NetworkStatus>('connecting');
+  const [serverUrl, setServerUrl] = useState('');
   const [room, setRoom] = useState<RoomState | null>(null);
   const [youId, setYouId] = useState('');
   const [lobbyError, setLobbyError] = useState<string | null>(null);
   const [bannerText, setBannerText] = useState<string | null>(null);
   const [hud, setHud] = useState<HudSnapshot>(INITIAL_HUD);
+  const pendingInviteCodeRef = useRef<string | null>(null);
   const bannerTimer = useRef<number | null>(null);
   const youIdRef = useRef('');
   const roomRef = useRef<RoomState | null>(null);
@@ -226,6 +232,19 @@ export default function App() {
 
     const net = new MultiplayerClient();
     netRef.current = net;
+    setServerUrl(net.getServerUrl());
+
+    // Auto-detect ?room=ABCD invite links shared by friends
+    try {
+      const invite = new URLSearchParams(window.location.search).get('room')?.trim().toUpperCase();
+      if (invite && invite.length >= 3) {
+        pendingInviteCodeRef.current = invite.slice(0, 6);
+        setPhase('lobby');
+        setShowSplash(false);
+      }
+    } catch {
+      // ignore
+    }
 
     const voice = new ProximityVoiceManager({
       sendSignal: (msg) => net.send(msg),
@@ -363,6 +382,17 @@ export default function App() {
       switch (msg.type) {
         case 'connected':
           net.send({ type: 'room:list' });
+          if (pendingInviteCodeRef.current) {
+            const code = pendingInviteCodeRef.current;
+            pendingInviteCodeRef.current = null;
+            net.send({
+              type: 'room:join',
+              code,
+              playerName: playerNameRef.current,
+              level: profileRef.current.level,
+              outfitId: profileRef.current.equippedOutfit,
+            });
+          }
           break;
         case 'room:list_result':
           setPublicRooms(msg.rooms);
@@ -696,6 +726,12 @@ export default function App() {
           youId={youId}
           errorMsg={lobbyError}
           netStatus={netStatus}
+          serverUrl={serverUrl}
+          onSaveServerUrl={(url) => {
+            netRef.current?.setServerUrl(url);
+            setServerUrl(netRef.current?.getServerUrl() || url);
+            setLobbyError(null);
+          }}
           onRetryConnection={() => {
             setLobbyError(null);
             netRef.current?.retryNow();

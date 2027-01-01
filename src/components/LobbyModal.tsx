@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { X, Plus, RefreshCw, Play, Users, Mic, MicOff, Copy, Check } from 'lucide-react';
+import { X, Plus, RefreshCw, Play, Users, Mic, MicOff, Copy, Check, Share2, Globe } from 'lucide-react';
 import { MAP_ART_URLS } from '../client/mapAssets';
 import { MAP_DEFINITIONS, MAP_ORDER } from '../shared/maps';
 import type { MapId, RoomState, RoomSummary } from '../shared/types';
@@ -15,6 +15,8 @@ interface LobbyModalProps {
   youId: string;
   errorMsg: string | null;
   netStatus: NetworkStatus;
+  serverUrl: string;
+  onSaveServerUrl: (url: string) => void;
   onRetryConnection: () => void;
   onPlaySoloOffline: () => void;
   voiceStatus: 'off' | 'active' | 'denied';
@@ -37,6 +39,8 @@ export function LobbyModal({
   youId,
   errorMsg,
   netStatus,
+  serverUrl,
+  onSaveServerUrl,
   onRetryConnection,
   onPlaySoloOffline,
   voiceStatus,
@@ -50,6 +54,9 @@ export function LobbyModal({
 }: LobbyModalProps) {
   const [joinCode, setJoinCode] = useState('');
   const [copied, setCopied] = useState(false);
+  const [copiedLink, setCopiedLink] = useState(false);
+  const [showServerConfig, setShowServerConfig] = useState(false);
+  const [draftServer, setDraftServer] = useState(serverUrl);
 
   const isHost = currentRoom ? currentRoom.hostId === youId : false;
   const activeMap = MAP_DEFINITIONS[currentRoom ? currentRoom.mapId : selectedMapId];
@@ -59,6 +66,15 @@ export function LobbyModal({
     navigator.clipboard?.writeText(currentRoom.code).catch(() => {});
     setCopied(true);
     setTimeout(() => setCopied(false), 1600);
+  };
+
+  const handleCopyInviteLink = () => {
+    if (!currentRoom) return;
+    const base = `${window.location.origin}${window.location.pathname}`;
+    const url = `${base}?room=${currentRoom.code}`;
+    navigator.clipboard?.writeText(url).catch(() => {});
+    setCopiedLink(true);
+    setTimeout(() => setCopiedLink(false), 1800);
   };
 
   return (
@@ -116,18 +132,56 @@ export function LobbyModal({
 
         <div className="modal-scroll flex-1 overflow-y-auto p-4 sm:p-5">
           {netStatus !== 'connected' && !currentRoom && (
-            <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-400/35 bg-amber-950/35 px-4 py-2.5 text-xs text-amber-100">
-              <span>
-                {netStatus === 'connecting'
-                  ? 'Connecting to multiplayer server... You can play Solo instantly offline.'
-                  : 'Multiplayer server unreachable right now. Tap Retry or launch Solo mode offline.'}
-              </span>
-              <button
-                onClick={onPlaySoloOffline}
-                className="liquid-glass-primary h-8 rounded-full px-4 text-xs font-semibold text-white cursor-pointer shrink-0"
-              >
-                Play Solo Now
-              </button>
+            <div className="mb-4 rounded-2xl border border-amber-400/35 bg-amber-950/35 px-4 py-2.5 text-xs text-amber-100">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span>
+                  {netStatus === 'connecting'
+                    ? 'Connecting to online game server... You can play Solo instantly offline.'
+                    : 'Online server unreachable. Tap Retry, set Server URL, or play Solo offline.'}
+                </span>
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    onClick={() => {
+                      setDraftServer(serverUrl);
+                      setShowServerConfig((v) => !v);
+                    }}
+                    className="flex h-8 items-center gap-1 rounded-full border border-white/25 bg-black/30 px-3 text-[11px] font-medium text-white cursor-pointer"
+                  >
+                    <Globe className="h-3 w-3" />
+                    <span>Server URL</span>
+                  </button>
+                  <button
+                    onClick={onPlaySoloOffline}
+                    className="liquid-glass-primary h-8 rounded-full px-4 text-xs font-semibold text-white cursor-pointer"
+                  >
+                    Play Solo Now
+                  </button>
+                </div>
+              </div>
+              {showServerConfig && (
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    onSaveServerUrl(draftServer);
+                    setShowServerConfig(false);
+                  }}
+                  className="mt-2.5 flex gap-2 border-t border-white/10 pt-2.5"
+                >
+                  <input
+                    type="text"
+                    value={draftServer}
+                    onChange={(e) => setDraftServer(e.target.value)}
+                    placeholder="wss://your-server.example.com/ws"
+                    className="flex-1 h-8 rounded-lg border border-white/20 bg-black/40 px-2.5 font-mono-tabular text-[11px] text-white outline-none"
+                  />
+                  <button
+                    type="submit"
+                    className="h-8 rounded-lg bg-emerald-600 px-3 text-[11px] font-semibold text-white cursor-pointer"
+                  >
+                    Connect
+                  </button>
+                </form>
+              )}
             </div>
           )}
           {errorMsg && (
@@ -284,20 +338,42 @@ export function LobbyModal({
             /* Active Room Waiting Screen */
             <div className="grid grid-cols-1 lg:grid-cols-5 gap-6">
               <div className="lg:col-span-2 flex flex-col gap-4">
-                <div className="flex items-center justify-between rounded-md border border-white/12 bg-[#121921] px-3.5 py-2.5">
-                  <div>
-                    <div className="text-[11px] text-[#8a98a2]">Share room code</div>
-                    <div className="font-mono-tabular text-2xl font-bold tracking-[0.2em] text-white">
-                      {currentRoom.code}
+                <div className="rounded-xl border border-white/12 bg-[#121921] p-3.5">
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <div className="text-[11px] text-[#8a98a2]">Invite friends with room code</div>
+                      <div className="font-mono-tabular text-2xl font-bold tracking-[0.2em] text-white">
+                        {currentRoom.code}
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        onClick={handleCopy}
+                        className="flex h-9 items-center gap-1.5 rounded-lg border border-white/15 px-3 text-xs text-[#dce5eb] hover:bg-white/10 cursor-pointer"
+                      >
+                        {copied ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Copy className="h-3.5 w-3.5" />}
+                        <span>{copied ? 'Copied' : 'Code'}</span>
+                      </button>
+                      <button
+                        onClick={handleCopyInviteLink}
+                        className="flex h-9 items-center gap-1.5 rounded-lg border border-emerald-400/45 bg-emerald-950/40 px-3 text-xs font-medium text-emerald-200 hover:bg-emerald-900/50 cursor-pointer"
+                      >
+                        {copiedLink ? <Check className="h-3.5 w-3.5" /> : <Share2 className="h-3.5 w-3.5" />}
+                        <span>{copiedLink ? 'Link Copied' : 'Invite'}</span>
+                      </button>
                     </div>
                   </div>
-                  <button
-                    onClick={handleCopy}
-                    className="flex h-9 items-center gap-1.5 rounded-md border border-white/15 px-3 text-xs text-[#dce5eb] hover:bg-white/10 cursor-pointer"
-                  >
-                    {copied ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Copy className="h-3.5 w-3.5" />}
-                    <span>{copied ? 'Copied' : 'Copy'}</span>
-                  </button>
+                </div>
+
+                <div className="rounded-xl border border-white/10 bg-[#0d141b] p-3 text-xs">
+                  <div className="font-mono-tabular text-[10px] uppercase tracking-wider text-[#f5c86b] mb-1.5">
+                    Escape Mission · {activeMap.name}
+                  </div>
+                  <ol className="space-y-1 text-[#c2cfd8] leading-snug">
+                    <li>1. Find <strong className="text-white">{activeMap.objectivesRequired} {activeMap.objectiveItemName}</strong> inside the building</li>
+                    <li>2. Follow the compass arrow and install them at the Exit Gate</li>
+                    <li>3. Outrun <span className="text-[#f08b8e]">{activeMap.entity.name}</span> & escape together</li>
+                  </ol>
                 </div>
 
                 <div>

@@ -2,6 +2,25 @@ import type { ClientMessage, ServerMessage } from '../shared/types';
 
 export type NetworkStatus = 'disconnected' | 'connecting' | 'connected';
 
+const SERVER_URL_KEY = 'nightward_server_url_v1';
+
+function normalizeWsUrl(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return '';
+  if (trimmed.startsWith('wss://') || trimmed.startsWith('ws://')) {
+    return trimmed.endsWith('/ws') ? trimmed : `${trimmed.replace(/\/+$/, '')}/ws`;
+  }
+  if (trimmed.startsWith('https://')) {
+    const base = trimmed.replace(/^https:\/\//, 'wss://').replace(/\/+$/, '');
+    return base.endsWith('/ws') ? base : `${base}/ws`;
+  }
+  if (trimmed.startsWith('http://')) {
+    const base = trimmed.replace(/^http:\/\//, 'ws://').replace(/\/+$/, '');
+    return base.endsWith('/ws') ? base : `${base}/ws`;
+  }
+  return `wss://${trimmed.replace(/\/+$/, '')}/ws`;
+}
+
 export class MultiplayerClient {
   private ws: WebSocket | null = null;
   private status: NetworkStatus = 'disconnected';
@@ -9,6 +28,35 @@ export class MultiplayerClient {
   private statusListeners = new Set<(status: NetworkStatus) => void>();
   private reconnectTimer: number | null = null;
   private closedManually = false;
+  private customUrl = '';
+
+  constructor() {
+    try {
+      this.customUrl = localStorage.getItem(SERVER_URL_KEY) || '';
+    } catch {
+      this.customUrl = '';
+    }
+  }
+
+  getServerUrl(): string {
+    const saved = normalizeWsUrl(this.customUrl);
+    if (saved) return saved;
+    const configuredWs = (import.meta.env.VITE_WS_URL as string | undefined)?.trim();
+    if (configuredWs) return normalizeWsUrl(configuredWs);
+    const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+    return `${protocol}//${window.location.host}/ws`;
+  }
+
+  setServerUrl(raw: string) {
+    this.customUrl = raw.trim();
+    try {
+      if (this.customUrl) localStorage.setItem(SERVER_URL_KEY, this.customUrl);
+      else localStorage.removeItem(SERVER_URL_KEY);
+    } catch {
+      // ignore
+    }
+    this.retryNow();
+  }
 
   connect() {
     if (this.ws && (this.ws.readyState === WebSocket.OPEN || this.ws.readyState === WebSocket.CONNECTING)) {
@@ -17,9 +65,7 @@ export class MultiplayerClient {
     this.closedManually = false;
     this.setStatus('connecting');
 
-    const configuredWs = (import.meta.env.VITE_WS_URL as string | undefined)?.trim();
-    const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const url = configuredWs || `${protocol}//${window.location.host}/ws`;
+    const url = this.getServerUrl();
 
     try {
       const ws = new WebSocket(url);

@@ -38,6 +38,10 @@ export interface HudSnapshot {
   damageFlashAlpha: number;
   dreadPulse: number;
   pointerLocked: boolean;
+  missionLabel: string;
+  missionDistance: number;
+  missionAngle: number; // degrees relative to look direction
+  missionKind: 'collect' | 'deliver' | 'escape';
   nearPlayers: { id: string; distance: number }[];
 }
 
@@ -480,6 +484,19 @@ export class HorrorEngine {
           ring.rotation.x = Math.PI / 2;
           ring.position.y = 0.95;
           g.add(ring);
+          const beam = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.035, 0.14, 3.1, 8, 1, true),
+            new THREE.MeshBasicMaterial({
+              color: this.currentMap.atmosphere.accentLightColor,
+              transparent: true,
+              opacity: 0.22,
+              depthWrite: false,
+              side: THREE.DoubleSide,
+              blending: THREE.AdditiveBlending,
+            }),
+          );
+          beam.position.y = 1.65;
+          g.add(beam);
           const glow = new THREE.PointLight(this.currentMap.atmosphere.accentLightColor, 3.2, 6.5, 1.5);
           glow.position.y = 1.05;
           g.add(glow);
@@ -1157,6 +1174,48 @@ export class HorrorEngine {
     if (this.hudSendAccum >= 0.06) {
       this.hudSendAccum = 0;
       const emfReading = Math.min(5, Math.max(1, Math.round(1 + threatLevel * 4)));
+
+      // Compute active Mission target (nearest objective, or Exit Gate when carrying / unlocked)
+      let missionLabel = `Find ${this.currentMap.objectiveItemName}`;
+      let missionKind: HudSnapshot['missionKind'] = 'collect';
+      let targetX = this.mapScene?.exitPos.x ?? 0;
+      let targetZ = this.mapScene?.exitPos.z ?? 0;
+
+      if (this.roomState?.exitUnlocked) {
+        missionLabel = `Escape ${this.currentMap.name}`;
+        missionKind = 'escape';
+      } else if (this.holdingItem) {
+        missionLabel = `Install at Exit Gate`;
+        missionKind = 'deliver';
+      } else if (this.roomState) {
+        let bestDist = Infinity;
+        for (const obj of this.roomState.objectives) {
+          if (obj.collectedBy || obj.delivered) continue;
+          const d = Math.hypot(obj.x - this.playerX, obj.z - this.playerZ);
+          if (d < bestDist) {
+            bestDist = d;
+            targetX = obj.x;
+            targetZ = obj.z;
+          }
+        }
+        if (bestDist === Infinity) {
+          missionLabel = 'Deliver to Exit Gate';
+          missionKind = 'deliver';
+        }
+      }
+
+      const mdx = targetX - this.playerX;
+      const mdz = targetZ - this.playerZ;
+      const missionDistance = Math.round(Math.hypot(mdx, mdz));
+      // Angle relative to player forward (-sin(yaw), -cos(yaw))
+      const fwdX = -Math.sin(this.yaw);
+      const fwdZ = -Math.cos(this.yaw);
+      const rightX = Math.cos(this.yaw);
+      const rightZ = -Math.sin(this.yaw);
+      const dotFwd = mdx * fwdX + mdz * fwdZ;
+      const dotRight = mdx * rightX + mdz * rightZ;
+      const missionAngle = Math.round((Math.atan2(dotRight, dotFwd) * 180) / Math.PI);
+
       this.callbacks.onHudUpdate({
         health: Math.round(this.health),
         stamina: Math.round(this.stamina),
@@ -1180,6 +1239,10 @@ export class HorrorEngine {
         damageFlashAlpha: this.damageFlashAlpha,
         dreadPulse: this.dreadPulse,
         pointerLocked: this.pointerLocked,
+        missionLabel,
+        missionDistance,
+        missionAngle,
+        missionKind,
         nearPlayers,
       });
     }

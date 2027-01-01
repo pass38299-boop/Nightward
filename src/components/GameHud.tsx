@@ -3,6 +3,7 @@ import {
   Flashlight,
   Mic,
   MicOff,
+  Navigation,
   Pause,
   SlidersHorizontal,
   Volume2,
@@ -100,23 +101,60 @@ export function GameHud({
         </button>
       )}
 
-      {/* Top-Left: Objective + Map + EMF */}
+      {/* Top-Left: Live Mission & Escape Tracker + Directional Compass + EMF */}
       <div className="fixed top-4 left-4 flex flex-col gap-1.5">
-        <div className="liquid-glass-hud rounded-2xl px-3.5 py-2">
-          <div className="flex items-center gap-2 text-[11px] text-[#b4c3cd]">
-            <span className="font-semibold text-white">{map.name}</span>
-            <span aria-hidden="true">·</span>
-            <span className="font-mono-tabular">
-              {room.exitUnlocked
-                ? 'EXIT OPEN'
-                : `${room.objectivesDelivered}/${room.objectivesRequired} ${map.objectiveItemName}`}
-            </span>
-          </div>
-          {hud.holdingItem && !room.exitUnlocked && (
-            <div className="mt-0.5 text-[11px] font-medium text-amber-300">
-              Carrying {map.objectiveItemName} — deliver to Exit Gate
+        <div
+          className={`liquid-glass-hud rounded-2xl px-3.5 py-2 border transition-colors ${
+            hud.missionKind === 'escape'
+              ? 'border-emerald-400/70 shadow-[0_0_24px_rgba(16,185,129,0.28)]'
+              : hud.missionKind === 'deliver'
+                ? 'border-amber-300/60'
+                : 'border-white/22'
+          }`}
+        >
+          <div className="flex items-center gap-2.5">
+            <div
+              className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full border ${
+                hud.missionKind === 'escape'
+                  ? 'border-emerald-400/60 bg-emerald-500/25 text-emerald-200'
+                  : hud.missionKind === 'deliver'
+                    ? 'border-amber-300/60 bg-amber-500/20 text-amber-200'
+                    : 'border-white/25 bg-white/10 text-white'
+              }`}
+              aria-hidden="true"
+            >
+              <Navigation
+                className="h-3.5 w-3.5 fill-current transition-transform duration-100"
+                style={{ transform: `rotate(${hud.missionAngle}deg)` }}
+              />
             </div>
-          )}
+            <div>
+              <div className="flex items-center gap-1.5 text-[10px] font-mono-tabular uppercase tracking-wider text-[#9db0bd]">
+                <span>
+                  {hud.missionKind === 'escape'
+                    ? 'STEP 3/3 · ESCAPE'
+                    : hud.missionKind === 'deliver'
+                      ? 'STEP 2/3 · EXIT GATE'
+                      : 'STEP 1/3 · MISSION'}
+                </span>
+                <span aria-hidden="true">·</span>
+                <span className={hud.missionKind === 'escape' ? 'text-emerald-300 font-semibold' : 'text-white'}>
+                  {hud.missionDistance}m
+                </span>
+              </div>
+              <div className="flex items-center gap-2 text-xs font-semibold text-white leading-tight">
+                <span>{hud.missionLabel}</span>
+                <span className="font-mono-tabular text-[11px] font-normal text-[#b4c3cd]">
+                  ({room.objectivesDelivered}/{room.objectivesRequired})
+                </span>
+              </div>
+            </div>
+          </div>
+          <div className="mt-1 flex items-center gap-1.5 text-[10px] text-[#95a7b4]">
+            <span>{map.name}</span>
+            <span aria-hidden="true">·</span>
+            <span>{room.exitUnlocked ? 'Exit Gate is OPEN' : `Follow arrow to ${hud.missionKind === 'deliver' ? 'Exit Gate' : map.objectiveItemName}`}</span>
+          </div>
         </div>
 
         {/* EMF proximity reading bars */}
