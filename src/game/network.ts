@@ -17,8 +17,9 @@ export class MultiplayerClient {
     this.closedManually = false;
     this.setStatus('connecting');
 
+    const configuredWs = (import.meta.env.VITE_WS_URL as string | undefined)?.trim();
     const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const url = `${protocol}//${window.location.host}/ws`;
+    const url = configuredWs || `${protocol}//${window.location.host}/ws`;
 
     try {
       const ws = new WebSocket(url);
