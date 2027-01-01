@@ -1,3 +1,5 @@
+import type { OutfitId } from './outfits';
+
 export type MapId =
   | 'hospital'
   | 'school'
@@ -145,6 +147,8 @@ export interface PlayerNetState {
   id: string;
   name: string;
   color: string;
+  level: number;
+  outfitId: OutfitId;
   x: number;
   y: number;
   z: number;
@@ -223,11 +227,12 @@ export interface RoomSummary {
 
 export type ClientMessage =
   | { type: 'room:list' }
-  | { type: 'room:create'; mapId: MapId; playerName: string; isPublic: boolean }
-  | { type: 'room:join'; code: string; playerName: string }
+  | { type: 'room:create'; mapId: MapId; playerName: string; isPublic: boolean; level?: number; outfitId?: OutfitId }
+  | { type: 'room:join'; code: string; playerName: string; level?: number; outfitId?: OutfitId }
   | { type: 'room:leave' }
   | { type: 'room:select_map'; mapId: MapId }
   | { type: 'room:ready'; ready: boolean }
+  | { type: 'player:profile'; playerName?: string; level?: number; outfitId?: OutfitId }
   | { type: 'game:start' }
   | { type: 'game:restart' }
   | {

@@ -1,4 +1,5 @@
-import { SlidersHorizontal, Users, Play, Volume2, VolumeX } from 'lucide-react';
+import { useState } from 'react';
+import { SlidersHorizontal, Users, Play, Volume2, VolumeX, ShoppingBag, Pencil, Check } from 'lucide-react';
 import { MAP_ART_URLS } from '../client/mapAssets';
 import { MAP_DEFINITIONS, MAP_ORDER } from '../shared/maps';
 import type { MapId } from '../shared/types';
@@ -6,9 +7,14 @@ import { CREATOR_PHOTO_URL } from './SplashScreen';
 
 interface TitleScreenProps {
   selectedMapId: MapId;
+  playerName: string;
+  onPlayerNameChange: (name: string) => void;
+  level: number;
+  credits: number;
   onSelectMap: (id: MapId) => void;
   onQuickPlay: () => void;
   onOpenLobby: () => void;
+  onOpenStore: () => void;
   onOpenSettings: () => void;
   muted: boolean;
   onToggleMute: () => void;
@@ -16,14 +22,28 @@ interface TitleScreenProps {
 
 export function TitleScreen({
   selectedMapId,
+  playerName,
+  onPlayerNameChange,
+  level,
+  credits,
   onSelectMap,
   onQuickPlay,
   onOpenLobby,
+  onOpenStore,
   onOpenSettings,
   muted,
   onToggleMute,
 }: TitleScreenProps) {
   const map = MAP_DEFINITIONS[selectedMapId];
+  const [editingName, setEditingName] = useState(false);
+  const [draftName, setDraftName] = useState(playerName);
+
+  const commitName = () => {
+    const clean = draftName.trim().slice(0, 18);
+    if (clean) onPlayerNameChange(clean);
+    else setDraftName(playerName);
+    setEditingName(false);
+  };
 
   return (
     <div className="fixed inset-0 z-20 flex flex-col justify-between p-5 sm:p-8 pointer-events-none">
@@ -52,6 +72,14 @@ export function TitleScreen({
 
         <div className="flex items-center gap-2">
           <button
+            onClick={onOpenStore}
+            className="liquid-glass-btn flex h-10 items-center gap-2 rounded-full px-3.5 text-xs font-medium text-[#edf3f7] whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <ShoppingBag className="h-3.5 w-3.5 text-[#f5c86b]" />
+            <span>Store</span>
+            <span className="font-mono-tabular text-[11px] text-[#f5c86b]">{credits}</span>
+          </button>
+          <button
             onClick={onToggleMute}
             aria-label={muted ? 'Unmute audio' : 'Mute audio'}
             className="liquid-glass-btn flex h-10 w-10 items-center justify-center rounded-full text-[#e8f0f5] transition-all cursor-pointer"
@@ -63,7 +91,7 @@ export function TitleScreen({
             className="liquid-glass-btn flex h-10 items-center gap-2 rounded-full px-4 text-xs font-medium text-[#edf3f7] transition-all whitespace-nowrap shrink-0 cursor-pointer"
           >
             <SlidersHorizontal className="h-3.5 w-3.5" />
-            <span>Graphics & Controls</span>
+            <span className="hidden sm:inline">Graphics & Controls</span>
           </button>
         </div>
       </div>
@@ -106,6 +134,54 @@ export function TitleScreen({
           <span className="text-[#f08b8e]">{map.entity.name}</span> with your UV flash, and
           extract alive with your squad.
         </p>
+
+        <div className="mb-3.5 flex flex-wrap items-center gap-2">
+          {editingName ? (
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                commitName();
+              }}
+              className="liquid-glass-hud flex items-center gap-1.5 rounded-full py-1 pl-3 pr-1.5"
+            >
+              <input
+                type="text"
+                autoFocus
+                maxLength={18}
+                value={draftName}
+                onChange={(e) => setDraftName(e.target.value)}
+                onBlur={commitName}
+                placeholder="Enter player name"
+                aria-label="Edit player name"
+                className="w-36 bg-transparent text-xs font-semibold text-white outline-none placeholder:text-white/40"
+              />
+              <button
+                type="submit"
+                aria-label="Save name"
+                onMouseDown={(e) => e.preventDefault()}
+                className="flex h-6 w-6 items-center justify-center rounded-full bg-emerald-500/80 text-white cursor-pointer"
+              >
+                <Check className="h-3.5 w-3.5" />
+              </button>
+            </form>
+          ) : (
+            <button
+              onClick={() => {
+                setDraftName(playerName);
+                setEditingName(true);
+              }}
+              aria-label="Edit player name"
+              className="liquid-glass-hud group flex items-center gap-2 rounded-full py-1.5 pl-3 pr-2.5 text-xs text-[#d6e0e7] hover:border-white/40 cursor-pointer"
+            >
+              <span className="font-semibold text-white">{playerName}</span>
+              <span className="font-mono-tabular font-semibold text-[#f5c86b]">LV {level}</span>
+              <Pencil className="h-3 w-3 text-[#9fb0bc] group-hover:text-white transition-colors" />
+            </button>
+          )}
+          <span className="font-mono-tabular text-[10px] tracking-wider uppercase text-[#7f929f]">
+            UE5-Style Volumetric PBR
+          </span>
+        </div>
 
         <div className="flex flex-wrap items-center gap-3 mb-5">
           <button

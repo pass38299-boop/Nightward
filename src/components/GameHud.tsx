@@ -55,6 +55,12 @@ export function GameHud({
           style={{ opacity: Math.min(0.85, (hud.threatLevel - 0.3) * 1.25) }}
         />
       )}
+      {hud.dreadPulse > 0.03 && (
+        <div
+          className="ghost-cry-pulse absolute inset-0"
+          style={{ opacity: Math.min(0.9, hud.dreadPulse) }}
+        />
+      )}
       {hud.damageFlashAlpha > 0.02 && (
         <div
           className="absolute inset-0 bg-[#9b1116]"
@@ -203,6 +209,9 @@ export function GameHud({
                 <span className={p.downed ? 'text-red-400' : p.escaped ? 'text-emerald-400' : 'text-[#e0e8ee]'}>
                   {p.name}
                   {p.id === youId ? ' (You)' : ''}
+                </span>
+                <span className="font-mono-tabular text-[10px] text-[#f5c86b]">
+                  LV {p.level || 1}
                 </span>
                 {p.speaking && <Mic className="h-3 w-3 text-emerald-400" />}
                 {p.downed && <span className="text-[10px] text-red-400">DOWN</span>}

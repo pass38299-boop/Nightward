@@ -12,6 +12,8 @@ import type {
 import { HorrorAudioEngine } from './audio';
 import { buildEntityRig, buildTeammateRig, type EntityRig } from './entityBuilder';
 import { buildMapScene, type BuiltMapScene } from './mapBuilder';
+import { buildFirstPersonViewModel, type FirstPersonViewModel } from './viewmodelBuilder';
+import type { OutfitId } from '../shared/outfits';
 
 export interface HudSnapshot {
   health: number;
@@ -34,6 +36,7 @@ export interface HudSnapshot {
   jumpscareAlpha: number;
   uvFlashAlpha: number;
   damageFlashAlpha: number;
+  dreadPulse: number;
   pointerLocked: boolean;
   nearPlayers: { id: string; distance: number }[];
 }
@@ -93,6 +96,9 @@ export class HorrorEngine {
   private playerLight: THREE.PointLight;
   private mapScene: BuiltMapScene | null = null;
   private entityRig: EntityRig | null = null;
+  private viewModel: FirstPersonViewModel;
+  private localDustPoints: THREE.Points | null = null;
+  private equippedOutfitId: OutfitId = 'operative';
   private teammates = new Map<
     string,
     {
@@ -127,6 +133,9 @@ export class HorrorEngine {
   private escaped = false;
   private bobTime = 0;
   private shakeIntensity = 0;
+  private ghostCryCooldown = 2.4;
+  private dreadPulse = 0;
+  private cameraRoll = 0;
   private jumpscareTimer = 0;
   private uvFlashAlpha = 0;
   private damageFlashAlpha = 0;
@@ -196,32 +205,59 @@ export class HorrorEngine {
     });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.24;
+    this.renderer.toneMappingExposure = 1.38;
     this.renderer.shadowMap.enabled = !isSoftwareGl && settings.shadows;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.applyPixelRatio();
     this.renderer.setSize(container.clientWidth || window.innerWidth, container.clientHeight || window.innerHeight);
     container.appendChild(this.renderer.domElement);
 
-    // Zero-dependency PMREM RoomEnvironment for crisp metallic/wet PBR highlights
+    // Zero-dependency PMREM RoomEnvironment for Unreal-style metallic & wet floor reflections
     const pmrem = new THREE.PMREMGenerator(this.renderer);
     this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
     pmrem.dispose();
 
-    // Base warm/cool hemisphere fill
-    this.fillLight = new THREE.HemisphereLight('#4a696e', '#111615', 0.72);
+    // Base warm/cool hemisphere fill (Lumen-inspired bounce tint)
+    this.fillLight = new THREE.HemisphereLight('#54747a', '#121818', 0.82);
     this.scene.add(this.fillLight);
 
+    // Attach realistic FPP hands + flashlight viewmodel to camera
+    this.scene.add(this.camera);
+    this.viewModel = buildFirstPersonViewModel(this.equippedOutfitId);
+    this.camera.add(this.viewModel.root);
+
+    // Volumetric floating dust motes catching the player's flashlight beam
+    const moteCount = 90;
+    const motePositions = new Float32Array(moteCount * 3);
+    for (let i = 0; i < moteCount; i++) {
+      motePositions[i * 3] = (Math.random() - 0.5) * 4.5;
+      motePositions[i * 3 + 1] = (Math.random() - 0.5) * 2.8;
+      motePositions[i * 3 + 2] = -0.6 - Math.random() * 7.5;
+    }
+    const moteGeo = new THREE.BufferGeometry();
+    moteGeo.setAttribute('position', new THREE.BufferAttribute(motePositions, 3));
+    const moteMat = new THREE.PointsMaterial({
+      color: '#dce8ed',
+      size: 0.022,
+      transparent: true,
+      opacity: 0.34,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    });
+    this.localDustPoints = new THREE.Points(moteGeo, moteMat);
+    this.camera.add(this.localDustPoints);
+
     // Player flashlight & subtle personal bounce light
-    this.flashlight = new THREE.SpotLight('#fff5e0', 11.5, 24, Math.PI / 5.2, 0.52, 1.35);
+    this.flashlight = new THREE.SpotLight('#fff6e2', 14.5, 28, Math.PI / 4.9, 0.52, 1.24);
     this.flashlight.castShadow = !isSoftwareGl && settings.shadows;
-    this.flashlight.shadow.mapSize.set(512, 512);
-    this.flashlight.shadow.bias = -0.0005;
+    const shadowRes = settings.preset === 'ultra' ? 1024 : 512;
+    this.flashlight.shadow.mapSize.set(shadowRes, shadowRes);
+    this.flashlight.shadow.bias = -0.0004;
     this.flashlightTarget = new THREE.Object3D();
     this.scene.add(this.flashlight, this.flashlightTarget);
     this.flashlight.target = this.flashlightTarget;
 
-    this.playerLight = new THREE.PointLight('#a6c4c9', 0.9, 6.2, 1.6);
+    this.playerLight = new THREE.PointLight('#bad6dc', 1.28, 7.8, 1.45);
     this.scene.add(this.playerLight);
 
     this.loadMap('hospital');
@@ -250,14 +286,22 @@ export class HorrorEngine {
     this.dynamicScale = next.renderScale;
     this.renderer.shadowMap.enabled = !isSoftwareGl && next.shadows;
     this.flashlight.castShadow = !isSoftwareGl && next.shadows;
+    const shadowRes = next.preset === 'ultra' ? 1024 : 512;
+    this.flashlight.shadow.mapSize.set(shadowRes, shadowRes);
     this.applyPixelRatio();
     if (presetChanged || shadowChanged) {
       this.loadMap(this.currentMap.id);
     }
   }
 
+  setOutfit(outfitId: OutfitId) {
+    this.equippedOutfitId = outfitId;
+    this.viewModel.setOutfit(outfitId);
+  }
+
   setPhase(phase: GamePhase) {
     this.phase = phase;
+    this.viewModel.root.visible = phase === 'playing';
     if (phase !== 'playing') {
       this.keys.clear();
       this.touchMoveX = 0;
@@ -415,14 +459,14 @@ export class HorrorEngine {
       }
     }
 
-    // Sync remote teammates
+    // Sync remote teammates with matching Store outfits & 3D Name + Level tags
     const presentIds = new Set<string>();
     for (const p of Object.values(room.players)) {
       if (p.id === youId) continue;
       presentIds.add(p.id);
       let tm = this.teammates.get(p.id);
       if (!tm) {
-        const rig = buildTeammateRig(p.color);
+        const rig = buildTeammateRig(p.outfitId || 'operative', p.name, p.level || 1);
         this.scene.add(rig.root);
         tm = {
           rig,
@@ -431,6 +475,8 @@ export class HorrorEngine {
         };
         tm.rig.root.position.copy(tm.targetPos);
         this.teammates.set(p.id, tm);
+      } else {
+        tm.rig.updateProfile(p.outfitId || 'operative', p.name, p.level || 1);
       }
       tm.targetPos.set(p.x, 0, p.z);
       tm.targetYaw = p.yaw;
@@ -454,6 +500,13 @@ export class HorrorEngine {
     this.shakeIntensity = 0.35;
     this.damageFlashAlpha = 0.95;
     this.audio.playJumpscare();
+  }
+
+  triggerDeathScream() {
+    this.jumpscareTimer = 1.25;
+    this.shakeIntensity = 0.44;
+    this.damageFlashAlpha = 1.0;
+    this.audio.playDeathScream();
   }
 
   triggerDamageFlash() {
@@ -481,6 +534,7 @@ export class HorrorEngine {
   toggleFlashlight() {
     if (this.battery <= 1) return;
     this.flashlightOn = !this.flashlightOn;
+    this.viewModel.triggerFlashlightClick();
     this.audio.playClick();
   }
 
@@ -494,6 +548,7 @@ export class HorrorEngine {
     this.uvCharge = Math.max(0, this.uvCharge - 65);
     this.uvFlashAlpha = 0.92;
     this.shakeIntensity = Math.max(this.shakeIntensity, 0.14);
+    this.viewModel.triggerUvSurge();
     this.audio.playUvFlash();
     this.callbacks.onUvFlash(this.playerX, this.playerZ, this.yaw);
   }
@@ -502,11 +557,13 @@ export class HorrorEngine {
     if (this.phase !== 'playing' || this.downed || this.escaped) return;
     if (this.hidingLockerId) {
       this.hidingLockerId = null;
+      this.viewModel.triggerInteractReach();
       this.audio.playDoor();
       return;
     }
     const target = this.activeContextTarget;
     if (!target) return;
+    this.viewModel.triggerInteractReach();
     if (target.kind === 'objective' && target.id) {
       this.callbacks.onInteractObjective(target.id);
       this.audio.playPickup();
@@ -896,20 +953,80 @@ export class HorrorEngine {
     }
     this.uvCharge = Math.min(100, this.uvCharge + dt * 7.5);
 
-    // Camera height & head-bob
-    const targetHeight = this.downed ? 0.55 : this.crouched ? 1.08 : 1.66;
-    const bobOffset = moving ? Math.sin(this.bobTime) * (this.sprinting ? 0.065 : 0.036) : 0;
-    this.playerY = THREE.MathUtils.damp(this.playerY, targetHeight + bobOffset, 12, dt);
+    // Animate floating flashlight volumetric dust motes
+    if (this.localDustPoints) {
+      this.localDustPoints.visible = this.flashlightOn && this.phase === 'playing' && !this.hidingLockerId;
+      this.localDustPoints.rotation.z = Math.sin(this.elapsed * 0.22) * 0.14;
+      this.localDustPoints.position.y = Math.sin(this.elapsed * 0.45) * 0.08;
+    }
 
-    const shakeX = (Math.random() - 0.5) * this.shakeIntensity;
-    const shakeY = (Math.random() - 0.5) * this.shakeIntensity;
+    // Calculate ghost proximity threat first so camera shake, FOV breath, and ghost cry sound react realistically
+    let threatLevel = 0;
+    let entityDist = 999;
+    let entityState: EntityNetState['state'] = 'patrol';
+    if (this.entityRig) {
+      this.entityRenderPos.lerp(this.entityTargetPos, 1 - Math.exp(-10 * dt));
+      const dYaw = Math.atan2(
+        Math.sin(this.entityTargetYaw - this.entityYaw),
+        Math.cos(this.entityTargetYaw - this.entityYaw),
+      );
+      this.entityYaw += dYaw * (1 - Math.exp(-10 * dt));
+
+      entityState = this.roomState?.entity.state || 'patrol';
+      entityDist = Math.hypot(
+        this.entityRenderPos.x - this.playerX,
+        this.entityRenderPos.z - this.playerZ,
+      );
+      threatLevel = Math.max(0, Math.min(1, 1 - entityDist / 18));
+      if (entityState === 'hunt') threatLevel = Math.max(threatLevel, 0.72);
+      if (entityState === 'telegraph') threatLevel = Math.max(threatLevel, 0.58);
+      this.entityRig.update(dt, this.elapsed, entityState, entityState === 'hunt' ? 1 : 0.45);
+    }
+
+    // Ghost cry sound + subtle impulse micro-shake when ghost is nearby
+    this.dreadPulse = Math.max(0, this.dreadPulse - dt * 0.85);
+    if (this.phase === 'playing' && !this.escaped && entityDist < 17 && entityState !== 'stunned') {
+      this.ghostCryCooldown -= dt;
+      if (this.ghostCryCooldown <= 0) {
+        const proximity = Math.max(0.18, Math.min(1, 1 - entityDist / 17));
+        this.audio.playGhostCry(proximity);
+        this.dreadPulse = Math.min(1, 0.35 + proximity * 0.65);
+        this.shakeIntensity = Math.max(this.shakeIntensity, 0.032 + proximity * 0.058);
+        this.ghostCryCooldown = (entityState === 'hunt' ? 3.2 : 5.4) + Math.random() * 3.4;
+      }
+    } else if (this.ghostCryCooldown > 1.8) {
+      this.ghostCryCooldown = 1.8;
+    }
+
+    // Subtle organic breathing + strafe roll + continuous proximity dread micro-shake
+    const strafeInput =
+      (this.keys.has('KeyD') || this.keys.has('ArrowRight') ? 1 : 0) -
+      (this.keys.has('KeyA') || this.keys.has('ArrowLeft') ? 1 : 0) +
+      this.touchMoveX;
+    const targetRoll = -strafeInput * 0.018 + (this.shakeIntensity > 0.01 ? Math.sin(this.elapsed * 32) * this.shakeIntensity * 0.14 : 0);
+    this.cameraRoll = THREE.MathUtils.damp(this.cameraRoll, targetRoll, 9, dt);
+
+    const breatheOffset = !moving ? Math.sin(this.elapsed * 1.9) * 0.009 : 0;
+    const targetHeight = this.downed ? 0.55 : this.crouched ? 1.08 : 1.66;
+    const bobOffset = moving ? Math.sin(this.bobTime) * (this.sprinting ? 0.068 : 0.038) : 0;
+    this.playerY = THREE.MathUtils.damp(this.playerY, targetHeight + bobOffset + breatheOffset, 12, dt);
+
+    // Subtle continuous camera micro-shake when ghost lurks close (scales smoothly, never jarring)
+    const proximityShake =
+      this.phase === 'playing' && threatLevel > 0.28
+        ? Math.pow((threatLevel - 0.28) / 0.72, 1.7) * 0.028
+        : 0;
+    const totalShake = this.shakeIntensity + proximityShake;
+    const shakeX = (Math.sin(this.elapsed * 43.1) * 0.65 + (Math.random() - 0.5) * 0.7) * totalShake;
+    const shakeY = (Math.cos(this.elapsed * 37.7) * 0.65 + (Math.random() - 0.5) * 0.7) * totalShake;
     this.camera.position.set(this.playerX + shakeX, this.playerY + shakeY, this.playerZ);
 
-    const euler = new THREE.Euler(this.pitch, this.yaw, 0, 'YXZ');
+    const euler = new THREE.Euler(this.pitch, this.yaw, this.cameraRoll, 'YXZ');
     this.camera.quaternion.setFromEuler(euler);
 
-    // Jumpscare lunge zoom effect
-    const targetFov = this.jumpscareTimer > 0 ? 54 : this.sprinting ? 78 : 72;
+    // Jumpscare lunge zoom & subtle dread breathing FOV
+    const dreadFov = this.phase === 'playing' && threatLevel > 0.5 ? -3.2 * ((threatLevel - 0.5) * 2) : 0;
+    const targetFov = this.jumpscareTimer > 0 ? 54 : (this.sprinting ? 78 : 72) + dreadFov;
     this.camera.fov = THREE.MathUtils.damp(this.camera.fov, targetFov, 10, dt);
     this.camera.updateProjectionMatrix();
 
@@ -921,26 +1038,17 @@ export class HorrorEngine {
       this.playerY + _tmpVec.y * 12,
       this.playerZ + _tmpVec.z * 12,
     );
+    const flickerNearGhost = this.phase === 'playing' && entityDist < 7.5 && Math.sin(this.elapsed * 31) > 0.76 ? 0.42 : 1;
     const flickerLow = this.battery < 18 && Math.sin(this.elapsed * 26) > 0.65 ? 0.25 : 1;
     this.flashlight.intensity = this.flashlightOn
-      ? (this.uvFlashAlpha > 0.2 ? 32 : 11.5) * flickerLow
+      ? (this.uvFlashAlpha > 0.2 ? 34 : 14.5) * flickerLow * flickerNearGhost
       : 0;
     this.flashlight.color.set(this.uvFlashAlpha > 0.2 ? '#7dd3fc' : '#fff5e0');
     this.playerLight.position.copy(this.camera.position);
 
-    // Entity interpolation
-    let threatLevel = 0;
-    let entityState: EntityNetState['state'] = 'patrol';
+    // Apply entity transform (including jumpscare pull-in)
     if (this.entityRig) {
-      this.entityRenderPos.lerp(this.entityTargetPos, 1 - Math.exp(-10 * dt));
-      const dYaw = Math.atan2(
-        Math.sin(this.entityTargetYaw - this.entityYaw),
-        Math.cos(this.entityTargetYaw - this.entityYaw),
-      );
-      this.entityYaw += dYaw * (1 - Math.exp(-10 * dt));
-
       if (this.jumpscareTimer > 0) {
-        // Pull entity right into camera face for unforgettable jumpscare moment
         this.entityRig.root.position.set(
           this.playerX + _tmpVec.x * 1.45,
           0,
@@ -951,16 +1059,6 @@ export class HorrorEngine {
         this.entityRig.root.position.copy(this.entityRenderPos);
         this.entityRig.root.rotation.y = this.entityYaw;
       }
-
-      entityState = this.roomState?.entity.state || 'patrol';
-      const dist = Math.hypot(
-        this.entityRenderPos.x - this.playerX,
-        this.entityRenderPos.z - this.playerZ,
-      );
-      threatLevel = Math.max(0, Math.min(1, 1 - dist / 18));
-      if (entityState === 'hunt') threatLevel = Math.max(threatLevel, 0.72);
-      if (entityState === 'telegraph') threatLevel = Math.max(threatLevel, 0.58);
-      this.entityRig.update(dt, this.elapsed, entityState, entityState === 'hunt' ? 1 : 0.45);
     }
 
     // Remote teammate interpolation + spatial voice distances
@@ -976,6 +1074,20 @@ export class HorrorEngine {
 
     // Ambient audio update
     this.audio.updateAmbient(dt, this.phase === 'playing' ? threatLevel : 0, moving, this.sprinting);
+
+    // Update realistic FPP hands viewmodel
+    const emfReadingNow = Math.min(5, Math.max(1, Math.round(1 + threatLevel * 4)));
+    this.viewModel.update(
+      dt,
+      this.elapsed,
+      moving,
+      this.sprinting,
+      this.crouched,
+      this.flashlightOn,
+      this.downed,
+      Boolean(this.hidingLockerId),
+      emfReadingNow,
+    );
 
     // Context interact target
     this.computeContextTarget();
@@ -1026,6 +1138,7 @@ export class HorrorEngine {
         jumpscareAlpha: this.jumpscareTimer > 0 ? Math.min(1, this.jumpscareTimer * 1.6) : 0,
         uvFlashAlpha: this.uvFlashAlpha,
         damageFlashAlpha: this.damageFlashAlpha,
+        dreadPulse: this.dreadPulse,
         pointerLocked: this.pointerLocked,
         nearPlayers,
       });
@@ -1045,6 +1158,11 @@ export class HorrorEngine {
 
     this.mapScene?.dispose();
     this.entityRig?.dispose();
+    this.viewModel.dispose();
+    if (this.localDustPoints) {
+      this.localDustPoints.geometry.dispose();
+      (this.localDustPoints.material as THREE.Material).dispose();
+    }
     for (const tm of this.teammates.values()) tm.rig.dispose();
     this.teammates.clear();
     this.renderer.dispose();

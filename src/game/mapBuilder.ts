@@ -245,10 +245,23 @@ export function buildMapScene(
     lockers.push({ id: l.id, pos, facing: l.facing });
   }
 
-  // Atmospheric Overhead Lights (skip excess PointLights on Low preset for mobile speed)
+  // Atmospheric Overhead Lights with soft radial bloom halos (skip excess PointLights on Low preset for mobile speed)
   const flickerLights: FlickerLight[] = [];
   const maxLights = preset === 'low' ? 4 : preset === 'medium' ? 6 : map.lights.length;
   const fixtureGeo = new THREE.BoxGeometry(1.1, 0.08, 0.24);
+  const haloCanvas = document.createElement('canvas');
+  haloCanvas.width = 64;
+  haloCanvas.height = 64;
+  const hctx = haloCanvas.getContext('2d')!;
+  const hGrad = hctx.createRadialGradient(32, 32, 2, 32, 32, 30);
+  hGrad.addColorStop(0, 'rgba(255,255,255,0.65)');
+  hGrad.addColorStop(0.4, 'rgba(255,255,255,0.18)');
+  hGrad.addColorStop(1, 'rgba(255,255,255,0)');
+  hctx.fillStyle = hGrad;
+  hctx.fillRect(0, 0, 64, 64);
+  const haloTex = new THREE.CanvasTexture(haloCanvas);
+  haloTex.colorSpace = THREE.SRGBColorSpace;
+
   for (let i = 0; i < map.lights.length; i++) {
     const def = map.lights[i];
     const pos = gridToWorld(map, def.gx, def.gz);
@@ -257,14 +270,27 @@ export function buildMapScene(
     fixture.position.set(pos.x, wallH - 0.08, pos.z);
     group.add(fixture);
 
+    const haloMat = new THREE.SpriteMaterial({
+      map: haloTex,
+      color: def.color,
+      transparent: true,
+      opacity: 0.45,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const halo = new THREE.Sprite(haloMat);
+    halo.position.set(pos.x, wallH - 0.26, pos.z);
+    halo.scale.set(3.2, 2.2, 1);
+    group.add(halo);
+
     if (i < maxLights) {
-      const light = new THREE.PointLight(def.color, def.intensity, def.distance, 1.65);
+      const light = new THREE.PointLight(def.color, def.intensity * 1.15, def.distance + 1.5, 1.55);
       light.position.set(pos.x, wallH - 0.35, pos.z);
       group.add(light);
       flickerLights.push({
         light,
         bulbMat,
-        baseIntensity: def.intensity,
+        baseIntensity: def.intensity * 1.15,
         flicker: def.flicker,
         phase: Math.random() * Math.PI * 2,
       });
@@ -348,6 +374,7 @@ export function buildMapScene(
       });
       dustGeo.dispose();
       dustMat.dispose();
+      haloTex.dispose();
     },
   };
 }

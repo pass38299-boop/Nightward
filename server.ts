@@ -12,6 +12,7 @@ import {
   isWallCell,
   worldToGrid,
 } from './src/shared/maps.ts';
+import type { OutfitId } from './src/shared/outfits.ts';
 import type {
   ClientMessage,
   DoorNetState,
@@ -199,7 +200,14 @@ function createInitialEntity(map: MapDefinition, waypoints: Vec3[]): EntityNetSt
   };
 }
 
-function createRoom(mapId: MapId, hostId: string, hostName: string, isPublic: boolean): RoomInternal {
+function createRoom(
+  mapId: MapId,
+  hostId: string,
+  hostName: string,
+  isPublic: boolean,
+  hostLevel = 1,
+  hostOutfit: OutfitId = 'operative',
+): RoomInternal {
   const map = MAP_DEFINITIONS[mapId] || MAP_DEFINITIONS.hospital;
   const markers = extractMapMarkers(map);
   const code = makeRoomCode();
@@ -208,6 +216,8 @@ function createRoom(mapId: MapId, hostId: string, hostName: string, isPublic: bo
     id: hostId,
     name: hostName.trim().slice(0, 16) || 'Survivor',
     color: PLAYER_COLORS[0],
+    level: Math.max(1, Math.min(99, Number(hostLevel) || 1)),
+    outfitId: hostOutfit,
     x: markers.spawn.x,
     y: 0,
     z: markers.spawn.z,
@@ -617,7 +627,14 @@ async function startServer() {
 
       if (msg.type === 'room:create') {
         leaveCurrentRoom(conn);
-        const room = createRoom(msg.mapId, clientId, msg.playerName, msg.isPublic);
+        const room = createRoom(
+          msg.mapId,
+          clientId,
+          msg.playerName,
+          msg.isPublic,
+          msg.level,
+          msg.outfitId,
+        );
         conn.roomCode = room.state.code;
         send(ws, { type: 'room:joined', room: room.state, youId: clientId });
         return;
@@ -644,6 +661,8 @@ async function startServer() {
           id: clientId,
           name: msg.playerName.trim().slice(0, 16) || 'Survivor',
           color: PLAYER_COLORS[idx % PLAYER_COLORS.length],
+          level: Math.max(1, Math.min(99, Number(msg.level) || 1)),
+          outfitId: msg.outfitId || 'operative',
           x: room.spawn.x + (Math.random() - 0.5) * 1.2,
           y: 0,
           z: room.spawn.z + (Math.random() - 0.5) * 1.2,
@@ -695,6 +714,19 @@ async function startServer() {
         }
         case 'room:ready': {
           player.ready = Boolean(msg.ready);
+          broadcastToRoom(room, { type: 'room:state', room: room.state });
+          break;
+        }
+        case 'player:profile': {
+          if (typeof msg.playerName === 'string' && msg.playerName.trim()) {
+            player.name = msg.playerName.trim().slice(0, 16);
+          }
+          if (typeof msg.level === 'number' && Number.isFinite(msg.level)) {
+            player.level = Math.max(1, Math.min(99, Math.round(msg.level)));
+          }
+          if (typeof msg.outfitId === 'string') {
+            player.outfitId = msg.outfitId as OutfitId;
+          }
           broadcastToRoom(room, { type: 'room:state', room: room.state });
           break;
         }

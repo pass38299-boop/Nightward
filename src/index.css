@@ -70,6 +70,11 @@
   pointer-events: none;
 }
 
+.ghost-cry-pulse {
+  background: radial-gradient(ellipse at center, transparent 42%, rgba(92, 134, 178, 0.42) 82%, rgba(155, 28, 36, 0.56) 100%);
+  pointer-events: none;
+}
+
 .film-grain {
   background-image: radial-gradient(rgba(255, 255, 255, 0.045) 1px, transparent 0);
   background-size: 4px 4px;

@@ -9,12 +9,15 @@ import { LobbyModal } from './components/LobbyModal';
 import { MobileControls } from './components/MobileControls';
 import { SettingsModal } from './components/SettingsModal';
 import { SplashScreen } from './components/SplashScreen';
+import { StoreModal } from './components/StoreModal';
 import { TitleScreen } from './components/TitleScreen';
+import { RotateCw } from 'lucide-react';
 import { HorrorAudioEngine } from './game/audio';
 import { HorrorEngine, type HudSnapshot } from './game/HorrorEngine';
 import { MultiplayerClient } from './game/network';
 import { ProximityVoiceManager } from './game/voiceChat';
 import { MAP_DEFINITIONS } from './shared/maps';
+import { xpForNextLevel, type OutfitDefinition, type OutfitId } from './shared/outfits';
 import {
   DEFAULT_MOBILE_LAYOUT,
   DEFAULT_SETTINGS,
@@ -30,6 +33,23 @@ import {
 const SETTINGS_KEY = 'nightward_settings_v1';
 const LAYOUT_KEY = 'nightward_mobile_layout_v1';
 const NAME_KEY = 'nightward_player_name_v1';
+const PROFILE_KEY = 'nightward_profile_v1';
+
+interface PlayerProfileData {
+  level: number;
+  xp: number;
+  credits: number;
+  ownedOutfits: OutfitId[];
+  equippedOutfit: OutfitId;
+}
+
+const DEFAULT_PROFILE: PlayerProfileData = {
+  level: 1,
+  xp: 0,
+  credits: 220,
+  ownedOutfits: ['operative'],
+  equippedOutfit: 'operative',
+};
 
 const INITIAL_HUD: HudSnapshot = {
   health: 100,
@@ -52,6 +72,7 @@ const INITIAL_HUD: HudSnapshot = {
   jumpscareAlpha: 0,
   uvFlashAlpha: 0,
   damageFlashAlpha: 0,
+  dreadPulse: 0,
   pointerLocked: false,
   nearPlayers: [],
 };
@@ -89,9 +110,15 @@ export default function App() {
   const [mobileLayout, setMobileLayout] = useState<MobileControlLayout>(() =>
     loadJson(LAYOUT_KEY, DEFAULT_MOBILE_LAYOUT),
   );
+  const [profile, setProfile] = useState<PlayerProfileData>(() =>
+    loadJson(PROFILE_KEY, DEFAULT_PROFILE),
+  );
 
   const [showSettings, setShowSettings] = useState(false);
+  const [showStore, setShowStore] = useState(false);
   const [editingControls, setEditingControls] = useState(false);
+  const [dismissedRotateHint, setDismissedRotateHint] = useState(false);
+  const [isPortrait, setIsPortrait] = useState(false);
   const [muted, setMuted] = useState(false);
   const [voiceStatus, setVoiceStatus] = useState<'off' | 'active' | 'denied'>('off');
   const [pttHeld, setPttHeld] = useState(false);
@@ -105,6 +132,8 @@ export default function App() {
   const bannerTimer = useRef<number | null>(null);
   const youIdRef = useRef('');
   const roomRef = useRef<RoomState | null>(null);
+  const profileRef = useRef(profile);
+  const rewardedMatchRef = useRef<string | null>(null);
 
   const showBanner = useCallback((msg: string) => {
     setBannerText(msg);
@@ -148,6 +177,36 @@ export default function App() {
       // ignore
     }
   }, [playerName]);
+
+  useEffect(() => {
+    profileRef.current = profile;
+    try {
+      localStorage.setItem(PROFILE_KEY, JSON.stringify(profile));
+    } catch {
+      // ignore
+    }
+    engineRef.current?.setOutfit(profile.equippedOutfit);
+    netRef.current?.send({
+      type: 'player:profile',
+      playerName,
+      level: profile.level,
+      outfitId: profile.equippedOutfit,
+    });
+  }, [profile, playerName]);
+
+  // Detect narrow portrait viewport to recommend horizontal landscape gameplay
+  useEffect(() => {
+    const check = () => {
+      setIsPortrait(window.innerHeight > window.innerWidth && window.innerWidth < 760);
+    };
+    check();
+    window.addEventListener('resize', check);
+    window.addEventListener('orientationchange', check);
+    return () => {
+      window.removeEventListener('resize', check);
+      window.removeEventListener('orientationchange', check);
+    };
+  }, []);
 
   // Initialize Audio, Network, Voice, and isolated Three.js Engine once
   useEffect(() => {
@@ -246,8 +305,46 @@ export default function App() {
           } else if (msg.room.status === 'victory') {
             setPhase('victory');
             audio.playVictory();
+            const key = `${msg.room.code}:${msg.room.elapsedTime.toFixed(0)}:win`;
+            if (rewardedMatchRef.current !== key) {
+              rewardedMatchRef.current = key;
+              setProfile((prev) => {
+                let nextXp = prev.xp + 120;
+                let nextLv = prev.level;
+                while (nextXp >= xpForNextLevel(nextLv)) {
+                  nextXp -= xpForNextLevel(nextLv);
+                  nextLv += 1;
+                }
+                return {
+                  ...prev,
+                  level: nextLv,
+                  xp: nextXp,
+                  credits: prev.credits + 140,
+                };
+              });
+              showBanner('+120 XP · +140 CR Escape Reward!');
+            }
           } else if (msg.room.status === 'defeat') {
             setPhase('defeat');
+            engineRef.current?.triggerDeathScream();
+            const key = `${msg.room.code}:${msg.room.elapsedTime.toFixed(0)}:loss`;
+            if (rewardedMatchRef.current !== key) {
+              rewardedMatchRef.current = key;
+              setProfile((prev) => {
+                let nextXp = prev.xp + 45;
+                let nextLv = prev.level;
+                while (nextXp >= xpForNextLevel(nextLv)) {
+                  nextXp -= xpForNextLevel(nextLv);
+                  nextLv += 1;
+                }
+                return {
+                  ...prev,
+                  level: nextLv,
+                  xp: nextXp,
+                  credits: prev.credits + 40,
+                };
+              });
+            }
           }
           break;
         case 'player:joined':
@@ -291,6 +388,8 @@ export default function App() {
             audio.playVictory();
           } else if (msg.kind === 'player_hit' && msg.targetId === youIdRef.current) {
             engineRef.current?.triggerDamageFlash();
+          } else if (msg.kind === 'player_downed' && msg.targetId === youIdRef.current) {
+            engineRef.current?.triggerDeathScream();
           } else if (msg.kind === 'jumpscare' && msg.targetId === youIdRef.current) {
             engineRef.current?.triggerJumpscare();
           } else if (msg.kind === 'player_revived') {
@@ -360,7 +459,29 @@ export default function App() {
       mapId: selectedMapId,
       playerName,
       isPublic: false,
+      level: profileRef.current.level,
+      outfitId: profileRef.current.equippedOutfit,
     });
+  };
+
+  const handleBuyOutfit = (outfit: OutfitDefinition) => {
+    if (profile.ownedOutfits.includes(outfit.id)) return;
+    if (profile.level < outfit.requiredLevel || profile.credits < outfit.price) return;
+    audioRef.current?.unlock();
+    audioRef.current?.playEquip();
+    setProfile((prev) => ({
+      ...prev,
+      credits: prev.credits - outfit.price,
+      ownedOutfits: [...prev.ownedOutfits, outfit.id],
+      equippedOutfit: outfit.id,
+    }));
+    showBanner(`Unlocked & equipped ${outfit.name}`);
+  };
+
+  const handleEquipOutfit = (outfitId: OutfitId) => {
+    audioRef.current?.unlock();
+    audioRef.current?.playEquip();
+    setProfile((prev) => ({ ...prev, equippedOutfit: outfitId }));
   };
 
   const handleOpenLobby = () => {
@@ -426,9 +547,17 @@ export default function App() {
       {phase === 'title' && (
         <TitleScreen
           selectedMapId={selectedMapId}
+          playerName={playerName}
+          onPlayerNameChange={(next) => {
+            const clean = next.trim().slice(0, 18);
+            if (clean) setPlayerName(clean);
+          }}
+          level={profile.level}
+          credits={profile.credits}
           onSelectMap={handleSelectMap}
           onQuickPlay={handleQuickPlay}
           onOpenLobby={handleOpenLobby}
+          onOpenStore={() => setShowStore(true)}
           onOpenSettings={() => setShowSettings(true)}
           muted={muted}
           onToggleMute={handleToggleMute}
@@ -455,10 +584,18 @@ export default function App() {
               mapId: selectedMapId,
               playerName,
               isPublic,
+              level: profile.level,
+              outfitId: profile.equippedOutfit,
             })
           }
           onJoinRoom={(code) =>
-            netRef.current?.send({ type: 'room:join', code, playerName })
+            netRef.current?.send({
+              type: 'room:join',
+              code,
+              playerName,
+              level: profile.level,
+              outfitId: profile.equippedOutfit,
+            })
           }
           onLeaveRoom={() => {
             netRef.current?.send({ type: 'room:leave' });
@@ -605,6 +742,25 @@ export default function App() {
         />
       )}
 
+      {/* Outfit Store Modal */}
+      {showStore && (
+        <StoreModal
+          playerName={playerName}
+          onPlayerNameChange={(next) => {
+            const clean = next.trim().slice(0, 18);
+            if (clean) setPlayerName(clean);
+          }}
+          level={profile.level}
+          xp={profile.xp}
+          credits={profile.credits}
+          ownedOutfits={profile.ownedOutfits}
+          equippedOutfit={profile.equippedOutfit}
+          onBuyOutfit={handleBuyOutfit}
+          onEquipOutfit={handleEquipOutfit}
+          onClose={() => setShowStore(false)}
+        />
+      )}
+
       {/* Opening Creator Splash Screen */}
       {showSplash && (
         <SplashScreen
@@ -612,6 +768,27 @@ export default function App() {
             setShowSplash(false);
           }}
         />
+      )}
+
+      {/* Horizontal / Landscape mobile recommendation banner */}
+      {phase === 'playing' && isPortrait && !dismissedRotateHint && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/82 p-6">
+          <div className="liquid-glass flex max-w-xs flex-col items-center rounded-[28px] p-6 text-center">
+            <RotateCw className="h-9 w-9 text-[#f5c86b] mb-3" />
+            <h3 className="font-display text-2xl font-bold tracking-wide text-white">
+              Rotate to Landscape
+            </h3>
+            <p className="mt-1.5 text-xs text-[#a5b5c0] leading-relaxed">
+              Hold your device horizontally for full widescreen survival horror controls and field of view.
+            </p>
+            <button
+              onClick={() => setDismissedRotateHint(true)}
+              className="liquid-glass-btn mt-4 h-9 rounded-full px-5 text-xs font-medium text-white cursor-pointer"
+            >
+              Play Portrait Anyway
+            </button>
+          </div>
+        </div>
       )}
     </div>
   );

@@ -282,6 +282,9 @@ export function LobbyModal({
                             {p.name}
                             {p.id === youId ? ' (You)' : ''}
                           </span>
+                          <span className="font-mono-tabular text-[11px] text-[#f5c86b]">
+                            LV {p.level || 1}
+                          </span>
                         </div>
                         <span className="text-xs text-[#8fa0aa]">
                           {p.isHost ? 'Host' : 'Ready'}

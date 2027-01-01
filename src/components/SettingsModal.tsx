@@ -39,7 +39,7 @@ export function SettingsModal({
               Graphics, FPS & Controls
             </h2>
             <p className="mt-1 text-xs text-[#8e9ca6]">
-              Optimized for smooth performance across low-end mobile devices and high-refresh screens
+              UE5-style cinematic PBR rendering, volumetric dust, dynamic shadows & smooth mobile FPS scaling
             </p>
           </div>
           <button
