@@ -1,0 +1,6 @@
+{
+  "name": "NIGHTWARD",
+  "description": "Co-op 3D survival horror multiplayer game with proximity voice chat, six atmospheric maps, terrifying paranormal entities, custom mobile controls, and scalable FPS graphics optimization.",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
