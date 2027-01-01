@@ -299,6 +299,43 @@ export class HorrorEngine {
     this.viewModel.setOutfit(outfitId);
   }
 
+  clearTeammates() {
+    for (const tm of this.teammates.values()) {
+      this.scene.remove(tm.rig.root);
+      tm.rig.dispose();
+    }
+    this.teammates.clear();
+  }
+
+  resetMatchState() {
+    this.health = 100;
+    this.stamina = 100;
+    this.battery = 100;
+    this.uvCharge = 100;
+    this.flashlightOn = true;
+    this.crouched = false;
+    this.sprinting = false;
+    this.hidingLockerId = null;
+    this.holdingItem = false;
+    this.downed = false;
+    this.escaped = false;
+    this.bobTime = 0;
+    this.shakeIntensity = 0;
+    this.ghostCryCooldown = 2.4;
+    this.dreadPulse = 0;
+    this.cameraRoll = 0;
+    this.jumpscareTimer = 0;
+    this.uvFlashAlpha = 0;
+    this.damageFlashAlpha = 0;
+    this.reviveTargetId = null;
+    this.reviveProgress = 0;
+    this.activeContextTarget = null;
+    this.keys.clear();
+    this.touchMoveX = 0;
+    this.touchMoveY = 0;
+    this.touchSprintHeld = false;
+  }
+
   setPhase(phase: GamePhase) {
     this.phase = phase;
     this.viewModel.root.visible = phase === 'playing';
@@ -307,6 +344,7 @@ export class HorrorEngine {
       this.touchMoveX = 0;
       this.touchMoveY = 0;
       this.touchSprintHeld = false;
+      this.sprinting = false;
       if (document.pointerLockElement === this.renderer.domElement) {
         document.exitPointerLock?.();
       }
@@ -351,7 +389,8 @@ export class HorrorEngine {
     this.playerY = 1.68;
     this.yaw = -Math.PI / 2;
     this.pitch = 0;
-    this.hidingLockerId = null;
+    this.resetMatchState();
+    this.roomState = null;
 
     // Place entity down the corridor for atmospheric title shot
     this.entityRenderPos.set(
@@ -1024,9 +1063,10 @@ export class HorrorEngine {
     const euler = new THREE.Euler(this.pitch, this.yaw, this.cameraRoll, 'YXZ');
     this.camera.quaternion.setFromEuler(euler);
 
-    // Jumpscare lunge zoom & subtle dread breathing FOV
+    // Jumpscare lunge zoom & subtle dread breathing FOV (wider base FOV on landscape phones)
+    const baseFov = this.camera.aspect > 1.35 ? 76 : 72;
     const dreadFov = this.phase === 'playing' && threatLevel > 0.5 ? -3.2 * ((threatLevel - 0.5) * 2) : 0;
-    const targetFov = this.jumpscareTimer > 0 ? 54 : (this.sprinting ? 78 : 72) + dreadFov;
+    const targetFov = this.jumpscareTimer > 0 ? 54 : (this.sprinting ? baseFov + 6 : baseFov) + dreadFov;
     this.camera.fov = THREE.MathUtils.damp(this.camera.fov, targetFov, 10, dt);
     this.camera.updateProjectionMatrix();
 

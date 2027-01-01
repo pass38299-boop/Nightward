@@ -306,7 +306,7 @@ export const GRAPHICS_PRESET_DEFAULTS: Record<GraphicsPreset, Partial<GraphicsSe
 export const DEFAULT_SETTINGS: GraphicsSettings = {
   preset: 'medium',
   fpsCap: 60,
-  renderScale: 0.85,
+  renderScale: 0.95,
   dynamicResolution: true,
   shadows: false,
   filmGrain: true,
@@ -319,9 +319,9 @@ export const DEFAULT_SETTINGS: GraphicsSettings = {
 };
 
 export const DEFAULT_MOBILE_LAYOUT: MobileControlLayout = {
-  joystickSize: 112,
-  buttonScale: 1.0,
-  opacity: 0.82,
+  joystickSize: 132,
+  buttonScale: 1.08,
+  opacity: 0.88,
   offsets: {
     joystick: { x: 0, y: 0 },
     interact: { x: 0, y: 0 },

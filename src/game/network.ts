@@ -60,7 +60,27 @@ export class MultiplayerClient {
     this.reconnectTimer = window.setTimeout(() => {
       this.reconnectTimer = null;
       this.connect();
-    }, 2200);
+    }, 3000);
+  }
+
+  retryNow() {
+    if (this.reconnectTimer !== null) {
+      window.clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
+    if (this.ws) {
+      try {
+        this.ws.close();
+      } catch {
+        // ignore
+      }
+      this.ws = null;
+    }
+    this.connect();
+  }
+
+  isConnected(): boolean {
+    return this.status === 'connected' && this.ws?.readyState === WebSocket.OPEN;
   }
 
   private setStatus(status: NetworkStatus) {
@@ -72,10 +92,12 @@ export class MultiplayerClient {
     return this.status;
   }
 
-  send(msg: ClientMessage) {
+  send(msg: ClientMessage): boolean {
     if (this.ws && this.ws.readyState === WebSocket.OPEN) {
       this.ws.send(JSON.stringify(msg));
+      return true;
     }
+    return false;
   }
 
   onMessage(fn: (msg: ServerMessage) => void): () => void {

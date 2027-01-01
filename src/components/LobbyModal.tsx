@@ -3,6 +3,7 @@ import { X, Plus, RefreshCw, Play, Users, Mic, MicOff, Copy, Check } from 'lucid
 import { MAP_ART_URLS } from '../client/mapAssets';
 import { MAP_DEFINITIONS, MAP_ORDER } from '../shared/maps';
 import type { MapId, RoomState, RoomSummary } from '../shared/types';
+import type { NetworkStatus } from '../game/network';
 
 interface LobbyModalProps {
   playerName: string;
@@ -13,6 +14,9 @@ interface LobbyModalProps {
   currentRoom: RoomState | null;
   youId: string;
   errorMsg: string | null;
+  netStatus: NetworkStatus;
+  onRetryConnection: () => void;
+  onPlaySoloOffline: () => void;
   voiceStatus: 'off' | 'active' | 'denied';
   onToggleVoice: () => void;
   onRefreshRooms: () => void;
@@ -32,6 +36,9 @@ export function LobbyModal({
   currentRoom,
   youId,
   errorMsg,
+  netStatus,
+  onRetryConnection,
+  onPlaySoloOffline,
   voiceStatus,
   onToggleVoice,
   onRefreshRooms,
@@ -69,18 +76,62 @@ export function LobbyModal({
                 : 'Create a private or public co-op room with proximity voice chat'}
             </p>
           </div>
-          <button
-            onClick={currentRoom ? onLeaveRoom : onClose}
-            className="flex h-9 w-9 items-center justify-center rounded-md border border-white/12 text-[#b0bec6] hover:border-white/30 hover:text-white cursor-pointer"
-            aria-label="Close lobby"
-          >
-            <X className="h-4 w-4" />
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              onClick={onRetryConnection}
+              className={`flex items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-medium cursor-pointer ${
+                netStatus === 'connected'
+                  ? 'border-emerald-400/50 bg-emerald-950/45 text-emerald-200'
+                  : netStatus === 'connecting'
+                    ? 'border-amber-400/45 bg-amber-950/40 text-amber-200'
+                    : 'border-red-400/50 bg-red-950/45 text-red-200'
+              }`}
+            >
+              <span
+                className={`h-2 w-2 rounded-full ${
+                  netStatus === 'connected'
+                    ? 'bg-emerald-400'
+                    : netStatus === 'connecting'
+                      ? 'bg-amber-300 animate-pulse'
+                      : 'bg-red-400'
+                }`}
+              />
+              <span>
+                {netStatus === 'connected'
+                  ? 'Server Online'
+                  : netStatus === 'connecting'
+                    ? 'Connecting...'
+                    : 'Offline · Retry'}
+              </span>
+            </button>
+            <button
+              onClick={currentRoom ? onLeaveRoom : onClose}
+              className="flex h-9 w-9 items-center justify-center rounded-full border border-white/15 text-[#d4dfe6] hover:border-white/35 hover:text-white cursor-pointer"
+              aria-label="Close lobby"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
         </div>
 
-        <div className="flex-1 overflow-y-auto p-5">
+        <div className="modal-scroll flex-1 overflow-y-auto p-4 sm:p-5">
+          {netStatus !== 'connected' && !currentRoom && (
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-400/35 bg-amber-950/35 px-4 py-2.5 text-xs text-amber-100">
+              <span>
+                {netStatus === 'connecting'
+                  ? 'Connecting to multiplayer server... You can play Solo instantly offline.'
+                  : 'Multiplayer server unreachable right now. Tap Retry or launch Solo mode offline.'}
+              </span>
+              <button
+                onClick={onPlaySoloOffline}
+                className="liquid-glass-primary h-8 rounded-full px-4 text-xs font-semibold text-white cursor-pointer shrink-0"
+              >
+                Play Solo Now
+              </button>
+            </div>
+          )}
           {errorMsg && (
-            <div className="mb-4 rounded-md border border-red-500/40 bg-red-950/50 px-3.5 py-2 text-xs text-red-200">
+            <div className="mb-4 rounded-xl border border-red-500/40 bg-red-950/50 px-3.5 py-2 text-xs text-red-200">
               {errorMsg}
             </div>
           )}

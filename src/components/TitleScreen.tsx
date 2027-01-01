@@ -97,11 +97,11 @@ export function TitleScreen({
       </div>
 
       {/* Center-Left Lockup over negative space */}
-      <div className="max-w-lg pointer-events-auto my-auto py-4">
+      <div className="max-w-xl pointer-events-auto my-auto py-2 sm:py-4">
         {/* Bespoke inline SVG Title Lockup */}
         <svg
           viewBox="0 0 420 96"
-          className="w-72 sm:w-96 max-w-full h-auto mb-3"
+          className="w-64 sm:w-[400px] max-w-full h-auto mb-2 sm:mb-3"
           role="img"
           aria-label="NIGHTWARD"
         >
@@ -128,14 +128,14 @@ export function TitleScreen({
           </text>
         </svg>
 
-        <p className="text-sm sm:text-base text-[#b8c4cc] max-w-md leading-relaxed mb-6">
+        <p className="text-xs sm:text-base text-[#b8c4cc] max-w-md leading-relaxed mb-3 sm:mb-5">
           Enter <strong className="text-white font-semibold">{map.name}</strong> —{' '}
           {map.objectiveLabel.toLowerCase()}, stun{' '}
           <span className="text-[#f08b8e]">{map.entity.name}</span> with your UV flash, and
           extract alive with your squad.
         </p>
 
-        <div className="mb-3.5 flex flex-wrap items-center gap-2">
+        <div className="mb-3 flex flex-wrap items-center gap-2">
           {editingName ? (
             <form
               onSubmit={(e) => {
@@ -183,10 +183,10 @@ export function TitleScreen({
           </span>
         </div>
 
-        <div className="flex flex-wrap items-center gap-3 mb-5">
+        <div className="flex flex-wrap items-center gap-3 mb-2 sm:mb-4">
           <button
             onClick={onQuickPlay}
-            className="liquid-glass-primary glass-sheen flex h-12 items-center gap-2.5 rounded-full px-7 text-sm font-semibold text-white transition-transform active:scale-[0.97] whitespace-nowrap shrink-0 cursor-pointer"
+            className="liquid-glass-primary glass-sheen flex h-12 sm:h-13 items-center gap-2.5 rounded-full px-8 text-sm sm:text-base font-semibold text-white whitespace-nowrap shrink-0 cursor-pointer"
           >
             <Play className="h-4 w-4 fill-current" />
             <span>Play Solo</span>
@@ -194,14 +194,14 @@ export function TitleScreen({
 
           <button
             onClick={onOpenLobby}
-            className="liquid-glass-btn flex h-12 items-center gap-2.5 rounded-full px-6 text-sm font-medium text-[#f2f7fa] transition-transform active:scale-[0.97] whitespace-nowrap shrink-0 cursor-pointer"
+            className="liquid-glass-btn flex h-12 sm:h-13 items-center gap-2.5 rounded-full px-7 text-sm sm:text-base font-medium text-[#f2f7fa] whitespace-nowrap shrink-0 cursor-pointer"
           >
             <Users className="h-4 w-4" />
             <span>Multiplayer Lobby</span>
           </button>
         </div>
 
-        <p className="text-xs text-[#8a98a1] tracking-wide">
+        <p className="hidden md:block text-xs text-[#8a98a1] tracking-wide">
           WASD Move · Mouse Look · Shift Sprint · C Crouch · F Light · Q UV Flash · E Interact · Esc Pause
         </p>
       </div>

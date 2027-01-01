@@ -18,6 +18,7 @@ interface GameHudProps {
   youId: string;
   hud: HudSnapshot;
   settings: GraphicsSettings;
+  showMobileControls: boolean;
   voiceStatus: 'off' | 'active' | 'denied';
   muted: boolean;
   bannerText: string | null;
@@ -33,6 +34,7 @@ export function GameHud({
   youId,
   hud,
   settings,
+  showMobileControls,
   voiceStatus,
   muted,
   bannerText,
@@ -88,11 +90,11 @@ export function GameHud({
         />
       )}
 
-      {/* Click-to-lock pointer hint on desktop */}
-      {!hud.pointerLocked && settings.autoMobileControls !== 'always' && (
+      {/* Click-to-lock pointer hint on desktop only */}
+      {!hud.pointerLocked && !showMobileControls && settings.autoMobileControls !== 'always' && (
         <button
           onClick={onRequestPointerLock}
-          className="hidden md:flex fixed top-16 left-1/2 -translate-x-1/2 items-center gap-2 rounded-md border border-white/20 bg-[#080c10]/85 px-3.5 py-1.5 text-xs text-[#dce5eb] pointer-events-auto cursor-pointer hover:border-white/40"
+          className="hidden md:flex fixed top-16 left-1/2 -translate-x-1/2 items-center gap-2 rounded-full border border-white/25 bg-[#080c10]/85 px-4 py-1.5 text-xs text-[#dce5eb] pointer-events-auto cursor-pointer hover:border-white/45 transition-colors"
         >
           Click viewport to lock mouse look
         </button>
@@ -150,6 +152,37 @@ export function GameHud({
                   : 'CALM'}
           </span>
         </div>
+
+        {/* Compact mobile-safe vitals bar placed under EMF so bottom-left joystick stays 100% unobstructed */}
+        {showMobileControls && (
+          <div className="liquid-glass-hud flex items-center gap-2.5 rounded-2xl px-3 py-1.5 w-fit">
+            <div className="flex items-center gap-1.5">
+              <div className="h-2 w-16 overflow-hidden rounded-full bg-white/15">
+                <div
+                  className="h-full bg-[#e04246] transition-[width] duration-150"
+                  style={{ width: `${hud.health}%` }}
+                />
+              </div>
+              <span className="font-mono-tabular text-[10px] text-white">{hud.health}</span>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <div className="h-2 w-12 overflow-hidden rounded-full bg-white/15">
+                <div
+                  className="h-full bg-[#e5e9ed] transition-[width] duration-100"
+                  style={{ width: `${hud.stamina}%` }}
+                />
+              </div>
+            </div>
+            <span className="flex items-center gap-0.5 font-mono-tabular text-[10px] text-amber-200">
+              <Flashlight className="h-3 w-3" />
+              {hud.battery}%
+            </span>
+            <span className="flex items-center gap-0.5 font-mono-tabular text-[10px] text-sky-300">
+              <Zap className="h-3 w-3" />
+              {hud.uvCharge}%
+            </span>
+          </div>
+        )}
       </div>
 
       {/* Top-Right: Squad list + FPS readout + compact icons */}
@@ -250,45 +283,47 @@ export function GameHud({
         )}
       </div>
 
-      {/* Bottom-Left Compact Vitals (Health, Stamina, Battery, UV) */}
-      <div className="liquid-glass-hud hidden sm:flex fixed bottom-5 left-5 flex-col gap-2 rounded-2xl p-3.5 w-54">
-        <div className="flex items-center justify-between text-[11px]">
-          <span className="text-[#9aaab4]">Health</span>
-          <span className="font-mono-tabular text-white">{hud.health}</span>
-        </div>
-        <div className="h-1.5 w-full overflow-hidden rounded-xs bg-white/10">
-          <div
-            className="h-full bg-[#d93b3f] transition-[width] duration-150"
-            style={{ width: `${hud.health}%` }}
-          />
-        </div>
+      {/* Bottom-Left Compact Vitals (desktop only — never blocks mobile joystick) */}
+      {!showMobileControls && (
+        <div className="liquid-glass-hud hidden sm:flex fixed bottom-5 left-5 flex-col gap-2 rounded-2xl p-3.5 w-56">
+          <div className="flex items-center justify-between text-[11px]">
+            <span className="text-[#9aaab4]">Health</span>
+            <span className="font-mono-tabular text-white">{hud.health}</span>
+          </div>
+          <div className="h-1.5 w-full overflow-hidden rounded-xs bg-white/10">
+            <div
+              className="h-full bg-[#d93b3f] transition-[width] duration-150"
+              style={{ width: `${hud.health}%` }}
+            />
+          </div>
 
-        <div className="flex items-center justify-between text-[11px] mt-0.5">
-          <span className="text-[#9aaab4]">Stamina</span>
-          <span className="font-mono-tabular text-white">{hud.stamina}</span>
-        </div>
-        <div className="h-1.5 w-full overflow-hidden rounded-xs bg-white/10">
-          <div
-            className="h-full bg-[#e5e9ed] transition-[width] duration-100"
-            style={{ width: `${hud.stamina}%` }}
-          />
-        </div>
+          <div className="flex items-center justify-between text-[11px] mt-0.5">
+            <span className="text-[#9aaab4]">Stamina</span>
+            <span className="font-mono-tabular text-white">{hud.stamina}</span>
+          </div>
+          <div className="h-1.5 w-full overflow-hidden rounded-xs bg-white/10">
+            <div
+              className="h-full bg-[#e5e9ed] transition-[width] duration-100"
+              style={{ width: `${hud.stamina}%` }}
+            />
+          </div>
 
-        <div className="flex items-center justify-between pt-1 text-[11px] text-[#b4c2cb]">
-          <span className="flex items-center gap-1">
-            {hud.flashlightOn ? (
-              <Flashlight className="h-3 w-3 text-amber-300" />
-            ) : (
-              <BatteryCharging className="h-3 w-3 text-[#7f8f99]" />
-            )}
-            <span className="font-mono-tabular">{hud.battery}%</span>
-          </span>
-          <span className="flex items-center gap-1">
-            <Zap className="h-3 w-3 text-sky-400" />
-            <span className="font-mono-tabular">UV {hud.uvCharge}%</span>
-          </span>
+          <div className="flex items-center justify-between pt-1 text-[11px] text-[#b4c2cb]">
+            <span className="flex items-center gap-1">
+              {hud.flashlightOn ? (
+                <Flashlight className="h-3 w-3 text-amber-300" />
+              ) : (
+                <BatteryCharging className="h-3 w-3 text-[#7f8f99]" />
+              )}
+              <span className="font-mono-tabular">{hud.battery}%</span>
+            </span>
+            <span className="flex items-center gap-1">
+              <Zap className="h-3 w-3 text-sky-400" />
+              <span className="font-mono-tabular">UV {hud.uvCharge}%</span>
+            </span>
+          </div>
         </div>
-      </div>
+      )}
 
       {/* Jumpscare high-tension red silhouette flash */}
       {hud.jumpscareAlpha > 0.05 && (

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 export const CREATOR_PHOTO_URL = '/assets/aistudio/SAVE_20261230_014436_6e136532.jpg';
 
@@ -9,35 +9,42 @@ interface SplashScreenProps {
 export function SplashScreen({ onComplete }: SplashScreenProps) {
   const [progress, setProgress] = useState(0);
   const [fading, setFading] = useState(false);
+  const doneRef = useRef(false);
+  const timerRef = useRef<number | null>(null);
+
+  const finish = (delayMs: number) => {
+    if (doneRef.current) return;
+    doneRef.current = true;
+    setFading(true);
+    timerRef.current = window.setTimeout(() => onComplete(), delayMs);
+  };
 
   useEffect(() => {
     const start = performance.now();
-    const duration = 3400;
+    const duration = 2200;
     let raf = 0;
-    let doneTimer = 0;
 
     const tick = (now: number) => {
+      if (doneRef.current) return;
       const pct = Math.min(100, ((now - start) / duration) * 100);
       setProgress(pct);
       if (pct < 100) {
         raf = requestAnimationFrame(tick);
       } else {
-        setFading(true);
-        doneTimer = window.setTimeout(onComplete, 520);
+        finish(360);
       }
     };
 
     raf = requestAnimationFrame(tick);
     return () => {
       cancelAnimationFrame(raf);
-      window.clearTimeout(doneTimer);
+      if (timerRef.current !== null) window.clearTimeout(timerRef.current);
     };
-  }, [onComplete]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const handleSkip = () => {
-    if (fading) return;
-    setFading(true);
-    window.setTimeout(onComplete, 320);
+    finish(200);
   };
 
   return (

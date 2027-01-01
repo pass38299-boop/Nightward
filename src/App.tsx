@@ -14,7 +14,8 @@ import { TitleScreen } from './components/TitleScreen';
 import { RotateCw } from 'lucide-react';
 import { HorrorAudioEngine } from './game/audio';
 import { HorrorEngine, type HudSnapshot } from './game/HorrorEngine';
-import { MultiplayerClient } from './game/network';
+import { LocalSoloGame, type LocalGameEvent } from './game/localGame';
+import { MultiplayerClient, type NetworkStatus } from './game/network';
 import { ProximityVoiceManager } from './game/voiceChat';
 import { MAP_DEFINITIONS } from './shared/maps';
 import { xpForNextLevel, type OutfitDefinition, type OutfitId } from './shared/outfits';
@@ -92,6 +93,7 @@ export default function App() {
   const engineRef = useRef<HorrorEngine | null>(null);
   const audioRef = useRef<HorrorAudioEngine | null>(null);
   const netRef = useRef<MultiplayerClient | null>(null);
+  const localGameRef = useRef<LocalSoloGame | null>(null);
   const voiceRef = useRef<ProximityVoiceManager | null>(null);
 
   const [phase, setPhase] = useState<GamePhase>('title');
@@ -123,17 +125,19 @@ export default function App() {
   const [voiceStatus, setVoiceStatus] = useState<'off' | 'active' | 'denied'>('off');
   const [pttHeld, setPttHeld] = useState(false);
   const [publicRooms, setPublicRooms] = useState<RoomSummary[]>([]);
+  const [netStatus, setNetStatus] = useState<NetworkStatus>('connecting');
   const [room, setRoom] = useState<RoomState | null>(null);
   const [youId, setYouId] = useState('');
   const [lobbyError, setLobbyError] = useState<string | null>(null);
   const [bannerText, setBannerText] = useState<string | null>(null);
   const [hud, setHud] = useState<HudSnapshot>(INITIAL_HUD);
-  const pendingSoloStart = useRef(false);
   const bannerTimer = useRef<number | null>(null);
   const youIdRef = useRef('');
   const roomRef = useRef<RoomState | null>(null);
   const profileRef = useRef(profile);
+  const playerNameRef = useRef(playerName);
   const rewardedMatchRef = useRef<string | null>(null);
+  const phaseRef = useRef<GamePhase>(phase);
 
   const showBanner = useCallback((msg: string) => {
     setBannerText(msg);
@@ -171,11 +175,13 @@ export default function App() {
   }, [mobileLayout]);
 
   useEffect(() => {
+    playerNameRef.current = playerName;
     try {
       localStorage.setItem(NAME_KEY, playerName);
     } catch {
       // ignore
     }
+    localGameRef.current?.updateProfile(playerName, profileRef.current.level, profileRef.current.equippedOutfit);
   }, [playerName]);
 
   useEffect(() => {
@@ -186,6 +192,7 @@ export default function App() {
       // ignore
     }
     engineRef.current?.setOutfit(profile.equippedOutfit);
+    localGameRef.current?.updateProfile(playerName, profile.level, profile.equippedOutfit);
     netRef.current?.send({
       type: 'player:profile',
       playerName,
@@ -193,6 +200,10 @@ export default function App() {
       outfitId: profile.equippedOutfit,
     });
   }, [profile, playerName]);
+
+  useEffect(() => {
+    phaseRef.current = phase;
+  }, [phase]);
 
   // Detect narrow portrait viewport to recommend horizontal landscape gameplay
   useEffect(() => {
@@ -222,17 +233,71 @@ export default function App() {
     });
     voiceRef.current = voice;
 
+    const unsubStatus = net.onStatus((status) => {
+      setNetStatus(status);
+    });
+
+    const handleEndRewards = (rm: RoomState, win: boolean) => {
+      const key = `${rm.code}:${rm.elapsedTime.toFixed(0)}:${win ? 'win' : 'loss'}`;
+      if (rewardedMatchRef.current === key) return;
+      rewardedMatchRef.current = key;
+      const gainXp = win ? 120 : 45;
+      const gainCr = win ? 140 : 40;
+      setProfile((prev) => {
+        let nextXp = prev.xp + gainXp;
+        let nextLv = prev.level;
+        while (nextXp >= xpForNextLevel(nextLv)) {
+          nextXp -= xpForNextLevel(nextLv);
+          nextLv += 1;
+        }
+        return {
+          ...prev,
+          level: nextLv,
+          xp: nextXp,
+          credits: prev.credits + gainCr,
+        };
+      });
+      if (win) showBanner(`+${gainXp} XP · +${gainCr} CR Escape Reward!`);
+    };
+
+    const handleGameEvent = (ev: LocalGameEvent) => {
+      if (ev.kind === 'entity_telegraph') {
+        audio.playTelegraph();
+        showBanner('The entity has spotted someone!');
+      } else if (ev.kind === 'entity_stunned') {
+        showBanner(`${ev.actorName || 'Survivor'} stunned the entity!`);
+      } else if (ev.kind === 'objective_picked') {
+        showBanner(`${ev.actorName || 'Survivor'} found an objective item`);
+      } else if (ev.kind === 'objective_delivered') {
+        showBanner(`${ev.actorName || 'Survivor'} installed an objective item`);
+      } else if (ev.kind === 'exit_unlocked') {
+        showBanner('EXIT GATE UNLOCKED — Escape now!');
+        audio.playVictory();
+      } else if (ev.kind === 'player_hit' && ev.targetId === youIdRef.current) {
+        engineRef.current?.triggerDamageFlash();
+      } else if (ev.kind === 'player_downed' && ev.targetId === youIdRef.current) {
+        engineRef.current?.triggerDeathScream();
+      } else if (ev.kind === 'jumpscare' && ev.targetId === youIdRef.current) {
+        engineRef.current?.triggerJumpscare();
+      } else if (ev.kind === 'player_escaped') {
+        showBanner(`${ev.actorName || 'Survivor'} escaped!`);
+      }
+    };
+
     let engine: HorrorEngine | null = null;
     if (canvasHostRef.current) {
       engine = new HorrorEngine(canvasHostRef.current, settings, audio, {
         onHudUpdate: (snap) => {
           setHud(snap);
-          // Update WebRTC spatial proximity audio attenuation
           for (const np of snap.nearPlayers) {
             voice.updateSpatialVolume(np.id, np.distance);
           }
         },
         onLocalStateSend: (payload) => {
+          if (localGameRef.current) {
+            localGameRef.current.updatePlayerState(payload);
+            return;
+          }
           const mic = voice.sampleMicLevel();
           net.send({
             type: 'player:state',
@@ -242,22 +307,29 @@ export default function App() {
           });
         },
         onInteractObjective: (objectiveId) => {
-          net.send({ type: 'player:interact_objective', objectiveId });
+          if (localGameRef.current) localGameRef.current.interactObjective(objectiveId);
+          else net.send({ type: 'player:interact_objective', objectiveId });
         },
         onDeliverObjective: () => {
-          net.send({ type: 'player:deliver_objective' });
+          if (localGameRef.current) localGameRef.current.deliverObjective();
+          else net.send({ type: 'player:deliver_objective' });
         },
         onToggleDoor: (doorId) => {
-          net.send({ type: 'player:toggle_door', doorId });
+          if (localGameRef.current) localGameRef.current.toggleDoor(doorId);
+          else net.send({ type: 'player:toggle_door', doorId });
         },
         onEscape: () => {
-          net.send({ type: 'player:escape' });
+          if (localGameRef.current) localGameRef.current.escape();
+          else net.send({ type: 'player:escape' });
         },
         onReviveTick: (targetId, progress) => {
-          net.send({ type: 'player:revive', targetId, progress });
+          if (!localGameRef.current) {
+            net.send({ type: 'player:revive', targetId, progress });
+          }
         },
         onUvFlash: (x, z, yaw) => {
-          net.send({ type: 'player:uv_flash', x, z, yaw });
+          if (localGameRef.current) localGameRef.current.uvFlash(x, z, yaw);
+          else net.send({ type: 'player:uv_flash', x, z, yaw });
         },
         onPauseRequest: () => {
           setPhase((prev) => (prev === 'playing' ? 'paused' : prev));
@@ -265,6 +337,27 @@ export default function App() {
       });
       engineRef.current = engine;
     }
+
+    // Store reward/event helpers for local solo launcher
+    (window as unknown as { __nwLocalHandlers?: { onState: (r: RoomState, id: string) => void; onEvent: (e: LocalGameEvent) => void } }).__nwLocalHandlers = {
+      onState: (rm, id) => {
+        setRoom(rm);
+        roomRef.current = rm;
+        setYouId(id);
+        youIdRef.current = id;
+        engineRef.current?.syncRoomState(rm, id);
+        if (rm.status === 'victory') {
+          setPhase('victory');
+          audio.playVictory();
+          handleEndRewards(rm, true);
+        } else if (rm.status === 'defeat') {
+          setPhase('defeat');
+          engineRef.current?.triggerDeathScream();
+          handleEndRewards(rm, false);
+        }
+      },
+      onEvent: handleGameEvent,
+    };
 
     const unsubMsg = net.onMessage((msg: ServerMessage) => {
       switch (msg.type) {
@@ -278,25 +371,24 @@ export default function App() {
           setLobbyError(msg.message);
           break;
         case 'room:joined':
+          if (localGameRef.current) {
+            localGameRef.current.dispose();
+            localGameRef.current = null;
+          }
           setLobbyError(null);
           setRoom(msg.room);
           roomRef.current = msg.room;
           setYouId(msg.youId);
           youIdRef.current = msg.youId;
           engineRef.current?.syncRoomState(msg.room, msg.youId);
-          if (pendingSoloStart.current) {
-            pendingSoloStart.current = false;
-            net.send({ type: 'game:start' });
-          } else {
-            // Connect WebRTC voice peers already in room
-            for (const pid of Object.keys(msg.room.players)) {
-              if (pid !== msg.youId) {
-                voice.connectToPeer(pid);
-              }
+          for (const pid of Object.keys(msg.room.players)) {
+            if (pid !== msg.youId) {
+              voice.connectToPeer(pid);
             }
           }
           break;
         case 'room:state':
+          if (localGameRef.current) return;
           setRoom(msg.room);
           roomRef.current = msg.room;
           engineRef.current?.syncRoomState(msg.room, youIdRef.current);
@@ -305,46 +397,11 @@ export default function App() {
           } else if (msg.room.status === 'victory') {
             setPhase('victory');
             audio.playVictory();
-            const key = `${msg.room.code}:${msg.room.elapsedTime.toFixed(0)}:win`;
-            if (rewardedMatchRef.current !== key) {
-              rewardedMatchRef.current = key;
-              setProfile((prev) => {
-                let nextXp = prev.xp + 120;
-                let nextLv = prev.level;
-                while (nextXp >= xpForNextLevel(nextLv)) {
-                  nextXp -= xpForNextLevel(nextLv);
-                  nextLv += 1;
-                }
-                return {
-                  ...prev,
-                  level: nextLv,
-                  xp: nextXp,
-                  credits: prev.credits + 140,
-                };
-              });
-              showBanner('+120 XP · +140 CR Escape Reward!');
-            }
+            handleEndRewards(msg.room, true);
           } else if (msg.room.status === 'defeat') {
             setPhase('defeat');
             engineRef.current?.triggerDeathScream();
-            const key = `${msg.room.code}:${msg.room.elapsedTime.toFixed(0)}:loss`;
-            if (rewardedMatchRef.current !== key) {
-              rewardedMatchRef.current = key;
-              setProfile((prev) => {
-                let nextXp = prev.xp + 45;
-                let nextLv = prev.level;
-                while (nextXp >= xpForNextLevel(nextLv)) {
-                  nextXp -= xpForNextLevel(nextLv);
-                  nextLv += 1;
-                }
-                return {
-                  ...prev,
-                  level: nextLv,
-                  xp: nextXp,
-                  credits: prev.credits + 40,
-                };
-              });
-            }
+            handleEndRewards(msg.room, false);
           }
           break;
         case 'player:joined':
@@ -426,9 +483,12 @@ export default function App() {
 
     return () => {
       unsubMsg();
+      unsubStatus();
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
       if (bannerTimer.current) window.clearTimeout(bannerTimer.current);
+      localGameRef.current?.dispose();
+      localGameRef.current = null;
       voice.dispose();
       net.dispose();
       engine?.dispose();
@@ -437,6 +497,33 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // Android hardware Back button / browser history back handling
+  useEffect(() => {
+    const onPopState = () => {
+      if (showSettings) {
+        setShowSettings(false);
+        return;
+      }
+      if (showStore) {
+        setShowStore(false);
+        return;
+      }
+      if (editingControls) {
+        setEditingControls(false);
+        return;
+      }
+      if (phaseRef.current === 'playing') {
+        setPhase('paused');
+        window.history.pushState({ nw: 'paused' }, '');
+      } else if (phaseRef.current === 'paused' || phaseRef.current === 'lobby') {
+        handleReturnToTitle();
+      }
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [showSettings, showStore, editingControls]);
+
   // Sync phase into engine
   useEffect(() => {
     engineRef.current?.setPhase(phase);
@@ -444,24 +531,39 @@ export default function App() {
 
   const handleSelectMap = (id: MapId) => {
     setSelectedMapId(id);
-    if (room && room.hostId === youId && room.status === 'lobby') {
+    if (room && !localGameRef.current && room.hostId === youId && room.status === 'lobby') {
       netRef.current?.send({ type: 'room:select_map', mapId: id });
     } else {
       engineRef.current?.loadMap(id);
     }
   };
 
-  const handleQuickPlay = () => {
+  const startLocalSolo = (mapId: MapId) => {
     audioRef.current?.unlock();
-    pendingSoloStart.current = true;
-    netRef.current?.send({
-      type: 'room:create',
-      mapId: selectedMapId,
-      playerName,
-      isPublic: false,
-      level: profileRef.current.level,
-      outfitId: profileRef.current.equippedOutfit,
-    });
+    localGameRef.current?.dispose();
+    engineRef.current?.clearTeammates();
+    engineRef.current?.loadMap(mapId);
+    setShowSettings(false);
+    setShowStore(false);
+    setEditingControls(false);
+    setLobbyError(null);
+    rewardedMatchRef.current = null;
+    const handlers = (window as unknown as { __nwLocalHandlers?: { onState: (r: RoomState, id: string) => void; onEvent: (e: LocalGameEvent) => void } }).__nwLocalHandlers;
+    if (!handlers) return;
+    localGameRef.current = new LocalSoloGame(
+      mapId,
+      playerNameRef.current,
+      profileRef.current.level,
+      profileRef.current.equippedOutfit,
+      handlers,
+    );
+    window.history.pushState({ nw: 'playing' }, '');
+    setPhase('playing');
+    showBanner(`Entered ${MAP_DEFINITIONS[mapId].name}`);
+  };
+
+  const handleQuickPlay = () => {
+    startLocalSolo(selectedMapId);
   };
 
   const handleBuyOutfit = (outfit: OutfitDefinition) => {
@@ -517,20 +619,38 @@ export default function App() {
   };
 
   const handleReturnToTitle = () => {
-    netRef.current?.send({ type: 'room:leave' });
+    if (localGameRef.current) {
+      localGameRef.current.dispose();
+      localGameRef.current = null;
+    } else if (roomRef.current) {
+      netRef.current?.send({ type: 'room:leave' });
+    }
+    setShowSettings(false);
+    setShowStore(false);
+    setEditingControls(false);
+    setLobbyError(null);
+    setBannerText(null);
     setRoom(null);
     roomRef.current = null;
-    setPhase('title');
+    setYouId('');
+    youIdRef.current = '';
+    setHud(INITIAL_HUD);
+    engineRef.current?.clearTeammates();
     engineRef.current?.loadMap(selectedMapId);
+    setPhase('title');
   };
 
   const handleRestart = () => {
+    if (localGameRef.current) {
+      startLocalSolo(roomRef.current?.mapId || selectedMapId);
+      return;
+    }
     netRef.current?.send({ type: 'game:restart' });
     setPhase('playing');
   };
 
   return (
-    <div className="relative h-screen w-screen overflow-hidden bg-[#06080a]">
+    <div className="relative h-[100dvh] w-[100dvw] overflow-hidden bg-[#06080a]">
       {/* Isolated Full-Viewport WebGL Canvas Container */}
       <div
         ref={canvasHostRef}
@@ -540,7 +660,7 @@ export default function App() {
             engineRef.current?.requestPointerLock();
           }
         }}
-        className="absolute inset-0 h-full w-full"
+        className="absolute inset-0 h-full w-full touch-none"
       />
 
       {/* Title Screen */}
@@ -575,35 +695,59 @@ export default function App() {
           currentRoom={room}
           youId={youId}
           errorMsg={lobbyError}
+          netStatus={netStatus}
+          onRetryConnection={() => {
+            setLobbyError(null);
+            netRef.current?.retryNow();
+          }}
+          onPlaySoloOffline={handleQuickPlay}
           voiceStatus={voiceStatus}
           onToggleVoice={handleToggleVoice}
-          onRefreshRooms={() => netRef.current?.send({ type: 'room:list' })}
-          onCreateRoom={(isPublic) =>
-            netRef.current?.send({
-              type: 'room:create',
-              mapId: selectedMapId,
-              playerName,
-              isPublic,
-              level: profile.level,
-              outfitId: profile.equippedOutfit,
-            })
-          }
-          onJoinRoom={(code) =>
-            netRef.current?.send({
-              type: 'room:join',
-              code,
-              playerName,
-              level: profile.level,
-              outfitId: profile.equippedOutfit,
-            })
-          }
+          onRefreshRooms={() => {
+            if (!netRef.current?.send({ type: 'room:list' })) {
+              setLobbyError('Server is offline — tap Offline · Retry or play Solo now.');
+            }
+          }}
+          onCreateRoom={(isPublic) => {
+            if (
+              !netRef.current?.send({
+                type: 'room:create',
+                mapId: selectedMapId,
+                playerName,
+                isPublic,
+                level: profile.level,
+                outfitId: profile.equippedOutfit,
+              })
+            ) {
+              setLobbyError('Cannot create room while offline. Tap Offline · Retry or play Solo now.');
+              netRef.current?.retryNow();
+            }
+          }}
+          onJoinRoom={(code) => {
+            if (
+              !netRef.current?.send({
+                type: 'room:join',
+                code,
+                playerName,
+                level: profile.level,
+                outfitId: profile.equippedOutfit,
+              })
+            ) {
+              setLobbyError('Cannot join room while offline. Tap Offline · Retry first.');
+              netRef.current?.retryNow();
+            }
+          }}
           onLeaveRoom={() => {
             netRef.current?.send({ type: 'room:leave' });
             setRoom(null);
             roomRef.current = null;
           }}
-          onStartMatch={() => netRef.current?.send({ type: 'game:start' })}
-          onClose={() => setPhase('title')}
+          onStartMatch={() => {
+            if (!netRef.current?.send({ type: 'game:start' })) {
+              setLobbyError('Lost connection to server — reconnecting.');
+            }
+          }}
+          onClose={handleReturnToTitle}
         />
       )}
 
@@ -614,6 +758,7 @@ export default function App() {
           youId={youId}
           hud={hud}
           settings={settings}
+          showMobileControls={showMobileControls}
           voiceStatus={voiceStatus}
           muted={muted}
           bannerText={bannerText}

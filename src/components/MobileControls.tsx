@@ -186,7 +186,7 @@ export function MobileControls({
       {/* Right-half look drag surface (active only in play mode) */}
       {!editing && (
         <div
-          className="absolute inset-y-0 right-0 w-3/5 pointer-events-auto"
+          className="absolute inset-y-0 right-0 w-3/5 pointer-events-auto touch-none"
           onPointerDown={onLookDown}
           onPointerMove={onLookMove}
           onPointerUp={onLookUp}
@@ -253,7 +253,7 @@ export function MobileControls({
           transform: `translate(${layout.offsets.joystick.x}px, ${layout.offsets.joystick.y}px)`,
           opacity: editing ? 1 : layout.opacity,
         }}
-        className={`fixed bottom-7 left-6 flex items-center justify-center rounded-full border pointer-events-auto touch-none ${
+        className={`fixed bottom-5 left-5 flex items-center justify-center rounded-full border pointer-events-auto touch-none ${
           editing
             ? 'border-amber-400 bg-black/50'
             : 'liquid-glass-hud border-white/30'
@@ -261,7 +261,7 @@ export function MobileControls({
       >
         <div
           style={{ transform: `translate(${knob.x}px, ${knob.y}px)` }}
-          className="h-11 w-11 rounded-full border border-white/55 bg-white/28 shadow-[inset_0_1px_0_rgba(255,255,255,0.6),0_4px_12px_rgba(0,0,0,0.35)]"
+          className="h-13 w-13 rounded-full border border-white/60 bg-white/30 shadow-[inset_0_1px_0_rgba(255,255,255,0.65),0_4px_12px_rgba(0,0,0,0.4)]"
         />
       </div>
 
@@ -278,18 +278,19 @@ export function MobileControls({
         }}
         onPointerMove={(e) => moveDrag('interact', e)}
         onPointerUp={endDrag}
+        onPointerCancel={endDrag}
         aria-label="Interact"
-        className={`${btnBase} fixed bottom-20 right-7 h-16 w-16 pointer-events-auto ${
+        className={`${btnBase} fixed bottom-22 right-6 h-17 w-17 pointer-events-auto ${
           editing
             ? 'border-amber-400 bg-[#18222a]'
             : canInteract || hiding
-              ? 'border-emerald-400 bg-emerald-600/80 text-white'
-              : 'border-white/20 bg-[#0b1014]/65'
+              ? 'border-emerald-400 bg-emerald-600/85 text-white'
+              : 'liquid-glass-btn border-white/25'
         }`}
       >
         <div className="flex flex-col items-center">
           <Hand className="h-5 w-5" />
-          <span className="text-[9px] font-semibold leading-none mt-0.5 truncate max-w-[52px]">
+          <span className="text-[9px] font-semibold leading-none mt-0.5 truncate max-w-[54px]">
             {hiding ? 'Exit' : interactLabel ? 'Use' : 'Act'}
           </span>
         </div>
@@ -309,11 +310,14 @@ export function MobileControls({
         onPointerUp={() => (editing ? endDrag() : onSprintChange(false))}
         onPointerCancel={() => onSprintChange(false)}
         aria-label="Sprint"
-        className={`${btnBase} fixed bottom-6 right-28 h-13 w-13 pointer-events-auto ${
-          editing ? 'border-amber-400 bg-[#18222a]' : 'border-white/25 bg-[#0b1014]/65'
+        className={`${btnBase} fixed bottom-5 right-27 h-14 w-14 pointer-events-auto liquid-glass-btn ${
+          editing ? 'border-amber-400' : 'border-white/28'
         }`}
       >
-        <Footprints className="h-5 w-5" />
+        <div className="flex flex-col items-center">
+          <Footprints className="h-4.5 w-4.5" />
+          <span className="text-[8.5px] font-semibold leading-none mt-0.5">Run</span>
+        </div>
       </button>
 
       {/* Crouch */}
@@ -328,16 +332,20 @@ export function MobileControls({
         }}
         onPointerMove={(e) => moveDrag('crouch', e)}
         onPointerUp={endDrag}
+        onPointerCancel={endDrag}
         aria-label="Crouch"
-        className={`${btnBase} fixed bottom-6 right-10 h-13 w-13 pointer-events-auto ${
+        className={`${btnBase} fixed bottom-5 right-8 h-14 w-14 pointer-events-auto ${
           editing
             ? 'border-amber-400 bg-[#18222a]'
             : crouched
-              ? 'border-amber-400 bg-amber-600/75'
-              : 'border-white/25 bg-[#0b1014]/65'
+              ? 'border-amber-400 bg-amber-600/80 text-white'
+              : 'liquid-glass-btn border-white/28'
         }`}
       >
-        <ArrowDownToLine className="h-5 w-5" />
+        <div className="flex flex-col items-center">
+          <ArrowDownToLine className="h-4.5 w-4.5" />
+          <span className="text-[8.5px] font-semibold leading-none mt-0.5">Low</span>
+        </div>
       </button>
 
       {/* Flashlight */}
@@ -352,16 +360,20 @@ export function MobileControls({
         }}
         onPointerMove={(e) => moveDrag('flashlight', e)}
         onPointerUp={endDrag}
+        onPointerCancel={endDrag}
         aria-label="Flashlight"
-        className={`${btnBase} fixed bottom-40 right-7 h-12 w-12 pointer-events-auto ${
+        className={`${btnBase} fixed bottom-42 right-6 h-13 w-13 pointer-events-auto ${
           editing
             ? 'border-amber-400 bg-[#18222a]'
             : flashlightOn
-              ? 'border-amber-300 bg-amber-500/45 text-amber-100'
-              : 'border-white/25 bg-[#0b1014]/65'
+              ? 'border-amber-300 bg-amber-500/50 text-amber-100'
+              : 'liquid-glass-btn border-white/28'
         }`}
       >
-        {flashlightOn ? <Sun className="h-5 w-5" /> : <Flashlight className="h-5 w-5" />}
+        <div className="flex flex-col items-center">
+          {flashlightOn ? <Sun className="h-4.5 w-4.5" /> : <Flashlight className="h-4.5 w-4.5" />}
+          <span className="text-[8px] font-semibold leading-none mt-0.5">Light</span>
+        </div>
       </button>
 
       {/* UV Flash Stun */}
@@ -376,16 +388,20 @@ export function MobileControls({
         }}
         onPointerMove={(e) => moveDrag('uv', e)}
         onPointerUp={endDrag}
+        onPointerCancel={endDrag}
         aria-label="UV Stun Flash"
-        className={`${btnBase} fixed bottom-36 right-24 h-12 w-12 pointer-events-auto ${
+        className={`${btnBase} fixed bottom-36 right-24 h-13 w-13 pointer-events-auto ${
           editing
             ? 'border-amber-400 bg-[#18222a]'
             : uvReady
-              ? 'border-sky-400 bg-sky-600/65 text-white'
-              : 'border-white/15 bg-[#0b1014]/45 opacity-55'
+              ? 'border-sky-400 bg-sky-600/72 text-white'
+              : 'border-white/15 bg-[#0b1014]/50 opacity-55'
         }`}
       >
-        <Zap className="h-5 w-5" />
+        <div className="flex flex-col items-center">
+          <Zap className="h-4.5 w-4.5" />
+          <span className="text-[8px] font-semibold leading-none mt-0.5">UV</span>
+        </div>
       </button>
 
       {/* Voice PTT */}
@@ -402,17 +418,20 @@ export function MobileControls({
         onPointerUp={() => (editing ? endDrag() : onPttChange(false))}
         onPointerCancel={() => onPttChange(false)}
         aria-label="Voice chat push to talk"
-        className={`${btnBase} fixed bottom-44 left-7 h-12 w-12 pointer-events-auto ${
+        className={`${btnBase} fixed bottom-44 left-6 h-13 w-13 pointer-events-auto ${
           editing
             ? 'border-amber-400 bg-[#18222a]'
             : pttHeld && voiceActive
               ? 'border-emerald-400 bg-emerald-600/80 text-white'
               : voiceActive
-                ? 'border-white/35 bg-[#0b1014]/70'
-                : 'border-white/18 bg-[#0b1014]/55 text-[#8897a1]'
+                ? 'liquid-glass-btn border-white/35'
+                : 'border-white/18 bg-[#0b1014]/60 text-[#8897a1]'
         }`}
       >
-        {voiceActive ? <Mic className="h-5 w-5" /> : <MicOff className="h-5 w-5" />}
+        <div className="flex flex-col items-center">
+          {voiceActive ? <Mic className="h-4.5 w-4.5" /> : <MicOff className="h-4.5 w-4.5" />}
+          <span className="text-[8px] font-semibold leading-none mt-0.5">Mic</span>
+        </div>
       </button>
     </div>
   );
